@@ -1,9 +1,12 @@
+use base64::{Engine, engine::general_purpose::STANDARD};
 use rustytavern_core::card::{
     Card, CardDocument, CardVersion, CharacterCard, CharacterData, OptionalField, WorldBook,
     WorldBookDocument,
     worldbook::{EntryId, RecursionDelay},
 };
 use serde_json::{Value, json};
+use std::io::{Cursor, Write};
+use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
 #[test]
 fn typed_character_formats_retain_every_field() {
@@ -206,4 +209,131 @@ fn new_cards_select_the_version_header_and_group_greetings() {
         );
         assert!(Card::import(&serde_json::to_vec(&value).unwrap()).is_ok());
     }
+}
+
+#[test]
+fn jpeg_cards_read_the_exif_user_comment() {
+    let mut comment = b"ASCII\0\0\0".to_vec();
+    comment.extend_from_slice(
+        STANDARD
+            .encode(include_bytes!("fixtures/full-v2.json"))
+            .as_bytes(),
+    );
+    let bytes = jpeg_with_user_comment(&comment);
+    let card = Card::import(&bytes).unwrap();
+    assert_eq!(card.format, "jpeg");
+    assert_eq!(card.name(), "Aster");
+    assert_eq!(card.export_original(), bytes);
+}
+
+#[test]
+fn jpeg_cards_without_a_user_comment_are_rejected() {
+    let bytes = vec![0xFF, 0xD8, 0xFF, 0xD9];
+    assert_eq!(
+        Card::import(&bytes).unwrap_err().code,
+        "missing_card_envelope"
+    );
+}
+
+#[test]
+fn jpeg_cards_with_invalid_base64_are_rejected() {
+    let mut comment = b"ASCII\0\0\0".to_vec();
+    comment.extend_from_slice(b"not-base64!");
+    let bytes = jpeg_with_user_comment(&comment);
+    assert_eq!(
+        Card::import(&bytes).unwrap_err().code,
+        "invalid_card_base64"
+    );
+}
+
+#[test]
+fn jpeg_prefixed_charx_keeps_assets_and_image_after_an_edit() {
+    let bytes = jpeg_prefixed_charx();
+    let card = Card::import(&bytes).unwrap();
+    assert_eq!(card.format, "jpeg_charx");
+    assert_eq!(card.selected_envelope.as_deref(), Some("card.json"));
+    assert_eq!(card.name(), "Aster");
+    assert_eq!(card.export_original(), bytes);
+    assert_eq!(
+        card.embedded_asset("embeded://assets/icon.txt").unwrap(),
+        b"portrait"
+    );
+
+    let mut document = card.document.clone();
+    document["data"]["name"] = json!("Beacon");
+    let edited = card.export_edited(&document).unwrap();
+    assert!(edited.starts_with(&bytes[..jpeg_prefix().len()]));
+    let imported = Card::import(&edited).unwrap();
+    assert_eq!(imported.format, "jpeg_charx");
+    assert_eq!(imported.name(), "Beacon");
+    assert_eq!(
+        imported
+            .embedded_asset("embeded://assets/icon.txt")
+            .unwrap(),
+        b"portrait"
+    );
+}
+
+#[test]
+fn jpeg_prefixed_charx_rejects_broken_image_and_archive() {
+    let mut no_end = jpeg_prefix();
+    no_end.truncate(no_end.len() - 2);
+    no_end.extend_from_slice(b"PK\x03\x04");
+    assert_eq!(Card::import(&no_end).unwrap_err().code, "invalid_jpeg");
+
+    let mut bad_zip = jpeg_prefix();
+    bad_zip.extend_from_slice(b"PK\x03\x04");
+    assert_eq!(Card::import(&bad_zip).unwrap_err().code, "invalid_charx");
+}
+
+fn jpeg_prefix() -> Vec<u8> {
+    // The APP segment contains an EOI byte sequence. Only the marker after the scan ends the JPEG.
+    vec![
+        0xFF, 0xD8, 0xFF, 0xE0, 0, 6, 0xFF, 0xD9, 1, 2, 0xFF, 0xDA, 0, 2, 0x23, 0xFF, 0x00, 0x55,
+        0xFF, 0xD0, 0xFF, 0xD9,
+    ]
+}
+
+fn jpeg_prefixed_charx() -> Vec<u8> {
+    let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    writer.start_file("card.json", options).unwrap();
+    writer
+        .write_all(include_bytes!("fixtures/full-v3.json"))
+        .unwrap();
+    writer.start_file("assets/icon.txt", options).unwrap();
+    writer.write_all(b"portrait").unwrap();
+    let mut bytes = jpeg_prefix();
+    bytes.extend_from_slice(&writer.finish().unwrap().into_inner());
+    bytes
+}
+
+fn jpeg_with_user_comment(comment: &[u8]) -> Vec<u8> {
+    let mut tiff = Vec::new();
+    tiff.extend_from_slice(b"II");
+    tiff.extend_from_slice(&42u16.to_le_bytes());
+    tiff.extend_from_slice(&8u32.to_le_bytes());
+    tiff.extend_from_slice(&1u16.to_le_bytes());
+    tiff.extend_from_slice(&0x8769u16.to_le_bytes());
+    tiff.extend_from_slice(&4u16.to_le_bytes());
+    tiff.extend_from_slice(&1u32.to_le_bytes());
+    tiff.extend_from_slice(&26u32.to_le_bytes());
+    tiff.extend_from_slice(&0u32.to_le_bytes());
+    tiff.extend_from_slice(&1u16.to_le_bytes());
+    tiff.extend_from_slice(&0x9286u16.to_le_bytes());
+    tiff.extend_from_slice(&7u16.to_le_bytes());
+    tiff.extend_from_slice(&(comment.len() as u32).to_le_bytes());
+    tiff.extend_from_slice(&44u32.to_le_bytes());
+    tiff.extend_from_slice(&0u32.to_le_bytes());
+    assert_eq!(tiff.len(), 44);
+    tiff.extend_from_slice(comment);
+
+    let mut app1 = Vec::new();
+    app1.extend_from_slice(b"Exif\0\0");
+    app1.extend_from_slice(&tiff);
+    let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xE1];
+    jpeg.extend_from_slice(&((app1.len() + 2) as u16).to_be_bytes());
+    jpeg.extend_from_slice(&app1);
+    jpeg.extend_from_slice(&[0xFF, 0xD9]);
+    jpeg
 }

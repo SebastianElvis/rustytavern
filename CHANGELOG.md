@@ -8,6 +8,7 @@ The project uses [Semantic Versioning](https://semver.org/). Before version 1.0.
 
 ### Added
 
+- Import JPEG-prefixed CHARX cards and retain their image and assets after an edit.
 - The Apache-2.0 license.
 - Contributor, agent, and security documents.
 - Continuous integration, a dependency policy, and release builds.
