@@ -140,20 +140,31 @@ impl Card {
             })?;
             ("png", Some(key.to_owned()), conflicting, decoded)
         } else if bytes.starts_with(JPEG) {
-            let payload = jpeg_user_comment(bytes)?;
-            if payload.len() > (MAX_JSON_BYTES.div_ceil(3) * 4) {
-                return Err(Error::new(
-                    "invalid_card_size",
-                    "The decoded card exceeds the JSON limit.",
-                ));
-            }
-            let decoded = STANDARD.decode(payload).map_err(|_| {
-                Error::new(
-                    "invalid_card_base64",
-                    "The card metadata is not valid base64.",
+            let end = jpeg_end(bytes)?;
+            let archive = &bytes[end..];
+            if archive.starts_with(b"PK\x03\x04") || archive.starts_with(b"PK\x05\x06") {
+                (
+                    "jpeg_charx",
+                    Some("card.json".into()),
+                    false,
+                    charx::document(archive)?,
                 )
-            })?;
-            ("jpeg", None, false, decoded)
+            } else {
+                let payload = jpeg_user_comment(bytes)?;
+                if payload.len() > (MAX_JSON_BYTES.div_ceil(3) * 4) {
+                    return Err(Error::new(
+                        "invalid_card_size",
+                        "The decoded card exceeds the JSON limit.",
+                    ));
+                }
+                let decoded = STANDARD.decode(payload).map_err(|_| {
+                    Error::new(
+                        "invalid_card_base64",
+                        "The card metadata is not valid base64.",
+                    )
+                })?;
+                ("jpeg", None, false, decoded)
+            }
         } else if bytes.starts_with(b"PK\x03\x04") || bytes.starts_with(b"PK\x05\x06") {
             (
                 "charx",
@@ -367,13 +378,17 @@ impl Card {
 
     pub fn embedded_asset(&self, uri: &str) -> Result<Vec<u8>> {
         self.validate()?;
-        if self.format != "charx" {
-            return Err(Error::new(
-                "unsupported_asset_container",
-                "The card has no CHARX archive.",
-            ));
-        }
-        charx::asset(&self.original, uri)
+        let archive = match self.format.as_str() {
+            "charx" => self.original.as_slice(),
+            "jpeg_charx" => &self.original[jpeg_end(&self.original)?..],
+            _ => {
+                return Err(Error::new(
+                    "unsupported_asset_container",
+                    "The card has no CHARX archive.",
+                ));
+            }
+        };
+        charx::asset(archive, uri)
     }
 
     pub fn export_edited(&self, document: &Value) -> Result<Vec<u8>> {
@@ -387,6 +402,20 @@ impl Card {
         }
         if self.format == "charx" {
             return charx::edit(&self.original, &json);
+        }
+        if self.format == "jpeg_charx" {
+            let end = jpeg_end(&self.original)?;
+            let archive = charx::edit(&self.original[end..], &json)?;
+            let mut out = self.original[..end].to_vec();
+            out.extend_from_slice(&archive);
+            if out.len() > MAX_INPUT_BYTES {
+                return Err(Error::new(
+                    "invalid_card_size",
+                    "The exported card exceeds the input limit.",
+                ));
+            }
+            Self::import(&out)?;
+            return Ok(out);
         }
         if self.format != "png" {
             return Ok(json);
@@ -766,6 +795,62 @@ fn png_chunks(bytes: &[u8]) -> Result<Vec<(&[u8], &[u8])>> {
         return Err(invalid());
     }
     Ok(chunks)
+}
+
+fn jpeg_end(bytes: &[u8]) -> Result<usize> {
+    let invalid = || Error::new("invalid_jpeg", "The JPEG segment structure is invalid.");
+    if !bytes.starts_with(JPEG) {
+        return Err(invalid());
+    }
+    let mut pos = JPEG.len();
+    let mut scan = false;
+    let mut segments = 0usize;
+    while pos < bytes.len() {
+        if bytes[pos] != 0xFF {
+            if !scan {
+                return Err(invalid());
+            }
+            pos += 1;
+            continue;
+        }
+        while bytes.get(pos) == Some(&0xFF) {
+            pos += 1;
+        }
+        let marker = *bytes.get(pos).ok_or_else(invalid)?;
+        pos += 1;
+        if scan && marker == 0x00 {
+            continue;
+        }
+        if marker == 0xD9 {
+            return Ok(pos);
+        }
+        if (0xD0..=0xD7).contains(&marker) && scan {
+            continue;
+        }
+        if marker == 0x01 && !scan {
+            continue;
+        }
+        if matches!(marker, 0x00 | 0xD8) || (0xD0..=0xD7).contains(&marker) {
+            return Err(invalid());
+        }
+        let length = bytes
+            .get(pos..pos.checked_add(2).ok_or_else(invalid)?)
+            .ok_or_else(invalid)?;
+        let length = u16::from_be_bytes([length[0], length[1]]) as usize;
+        if length < 2 {
+            return Err(invalid());
+        }
+        pos = pos
+            .checked_add(length)
+            .filter(|end| *end <= bytes.len())
+            .ok_or_else(invalid)?;
+        segments += 1;
+        if segments > MAX_CHUNKS {
+            return Err(invalid());
+        }
+        scan = marker == 0xDA;
+    }
+    Err(invalid())
 }
 
 fn jpeg_user_comment(bytes: &[u8]) -> Result<&[u8]> {

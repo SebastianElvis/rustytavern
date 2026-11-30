@@ -5,6 +5,8 @@ use rustytavern_core::card::{
     worldbook::{EntryId, RecursionDelay},
 };
 use serde_json::{Value, json};
+use std::io::{Cursor, Write};
+use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
 #[test]
 fn typed_character_formats_retain_every_field() {
@@ -242,6 +244,68 @@ fn jpeg_cards_with_invalid_base64_are_rejected() {
         Card::import(&bytes).unwrap_err().code,
         "invalid_card_base64"
     );
+}
+
+#[test]
+fn jpeg_prefixed_charx_keeps_assets_and_image_after_an_edit() {
+    let bytes = jpeg_prefixed_charx();
+    let card = Card::import(&bytes).unwrap();
+    assert_eq!(card.format, "jpeg_charx");
+    assert_eq!(card.selected_envelope.as_deref(), Some("card.json"));
+    assert_eq!(card.name(), "Aster");
+    assert_eq!(card.export_original(), bytes);
+    assert_eq!(
+        card.embedded_asset("embeded://assets/icon.txt").unwrap(),
+        b"portrait"
+    );
+
+    let mut document = card.document.clone();
+    document["data"]["name"] = json!("Beacon");
+    let edited = card.export_edited(&document).unwrap();
+    assert!(edited.starts_with(&bytes[..jpeg_prefix().len()]));
+    let imported = Card::import(&edited).unwrap();
+    assert_eq!(imported.format, "jpeg_charx");
+    assert_eq!(imported.name(), "Beacon");
+    assert_eq!(
+        imported
+            .embedded_asset("embeded://assets/icon.txt")
+            .unwrap(),
+        b"portrait"
+    );
+}
+
+#[test]
+fn jpeg_prefixed_charx_rejects_broken_image_and_archive() {
+    let mut no_end = jpeg_prefix();
+    no_end.truncate(no_end.len() - 2);
+    no_end.extend_from_slice(b"PK\x03\x04");
+    assert_eq!(Card::import(&no_end).unwrap_err().code, "invalid_jpeg");
+
+    let mut bad_zip = jpeg_prefix();
+    bad_zip.extend_from_slice(b"PK\x03\x04");
+    assert_eq!(Card::import(&bad_zip).unwrap_err().code, "invalid_charx");
+}
+
+fn jpeg_prefix() -> Vec<u8> {
+    // The APP segment contains an EOI byte sequence. Only the marker after the scan ends the JPEG.
+    vec![
+        0xFF, 0xD8, 0xFF, 0xE0, 0, 6, 0xFF, 0xD9, 1, 2, 0xFF, 0xDA, 0, 2, 0x23, 0xFF, 0x00, 0x55,
+        0xFF, 0xD0, 0xFF, 0xD9,
+    ]
+}
+
+fn jpeg_prefixed_charx() -> Vec<u8> {
+    let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    writer.start_file("card.json", options).unwrap();
+    writer
+        .write_all(include_bytes!("fixtures/full-v3.json"))
+        .unwrap();
+    writer.start_file("assets/icon.txt", options).unwrap();
+    writer.write_all(b"portrait").unwrap();
+    let mut bytes = jpeg_prefix();
+    bytes.extend_from_slice(&writer.finish().unwrap().into_inner());
+    bytes
 }
 
 fn jpeg_with_user_comment(comment: &[u8]) -> Vec<u8> {
