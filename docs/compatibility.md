@@ -141,6 +141,22 @@ The importer never extracts an archive to the filesystem. The importer never exe
 
 The [archive tests](../crates/core/tests/charx.rs) cover preservation, edits, paths, corruption, and resource bounds.
 
+### PNG assets
+
+Legacy PNG cards can store assets in `tEXt` chunks with the keyword
+`chara-ext-asset_:{path}`. The chunk value is Base64. This format is described
+in the [CCv3 specification](https://github.com/kwaroran/character-card-spec-v3/blob/main/SPEC_V3.md).
+The importer also accepts the older keyword without the colon, such as
+`chara-ext-asset_0`.
+`Card::embedded_asset` reads the asset through `__asset:{path}` using the exact
+path in the chunk keyword. An edited PNG export keeps these chunks.
+
+```sh
+rustytavern --home ./home card import character.png
+rustytavern --home ./home card asset CHARACTER_ID \
+  --uri __asset:assets/portrait.png --output portrait.png
+```
+
 ### JPEG cards
 
 `Card::import` accepts a JPEG image followed immediately by a CHARX ZIP archive. The importer finds the JPEG end marker, then validates the appended ZIP with the CHARX limits. The card keeps the original JPEG and archive bytes. An edited export keeps the JPEG and replaces `card.json` in the archive. Embedded assets remain available.
@@ -150,7 +166,7 @@ The importer also accepts a JPEG image when its EXIF `UserComment` contains a ba
 ### Remaining format work
 
 The archive importer accepts CCv2 and CCv3 JSON, PNG, CHARX, and JPEG-prefixed CHARX cards. The typed JSON reader supplies the legacy V1 model.
-Legacy PNG asset chunks still need implementation. The standalone worldbook API provides archive storage and session bindings.
+The standalone worldbook API provides archive storage and session bindings.
 The core-v1 profile executes portable books. Native World Info execution remains open.
 The project keeps these gaps open before it claims comprehensive format support.
 
