@@ -247,6 +247,74 @@ fn jpeg_cards_with_invalid_base64_are_rejected() {
 }
 
 #[test]
+fn png_cards_keep_legacy_assets_after_an_edit() {
+    let uri = "__asset:assets/portrait.txt";
+    let mut document: Value =
+        serde_json::from_slice(include_bytes!("fixtures/full-v3.json")).unwrap();
+    document["data"]["assets"][0]["uri"] = json!(uri);
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    append_png_chunk(&mut png, b"IHDR", &[0, 0, 0, 1, 0, 0, 0, 1, 8, 0, 0, 0, 0]);
+    append_png_chunk(
+        &mut png,
+        b"tEXt",
+        format!(
+            "ccv3\0{}",
+            STANDARD.encode(serde_json::to_vec(&document).unwrap())
+        )
+        .as_bytes(),
+    );
+    append_png_chunk(
+        &mut png,
+        b"tEXt",
+        format!(
+            "chara-ext-asset_:assets/portrait.txt\0{}",
+            STANDARD.encode(b"portrait")
+        )
+        .as_bytes(),
+    );
+    append_png_chunk(&mut png, b"tEXt", b"chara-ext-asset_0\0bm90ZQ==");
+    // A single gray pixel with PNG filter 0, compressed with zlib.
+    append_png_chunk(
+        &mut png,
+        b"IDAT",
+        &[120, 156, 99, 168, 7, 0, 0, 129, 0, 128],
+    );
+    append_png_chunk(&mut png, b"IEND", b"");
+
+    let card = Card::import(&png).unwrap();
+    assert_eq!(card.export_original(), png);
+    assert_eq!(card.embedded_asset(uri).unwrap(), b"portrait");
+    assert_eq!(card.embedded_asset("__asset:0").unwrap(), b"note");
+    assert_eq!(
+        card.embedded_asset("__asset:assets/Portrait.txt")
+            .unwrap_err()
+            .code,
+        "invalid_asset_reference"
+    );
+    assert_eq!(
+        card.embedded_asset("embeded://assets/portrait.txt")
+            .unwrap_err()
+            .code,
+        "unsupported_asset_uri"
+    );
+
+    document["data"]["name"] = json!("Beacon");
+    let edited = Card::import(&card.export_edited(&document).unwrap()).unwrap();
+    assert_eq!(edited.name(), "Beacon");
+    assert_eq!(edited.data()["assets"][0]["uri"], uri);
+    assert_eq!(edited.embedded_asset(uri).unwrap(), b"portrait");
+    assert_eq!(edited.embedded_asset("__asset:0").unwrap(), b"note");
+}
+
+fn append_png_chunk(png: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+    png.extend_from_slice(&u32::try_from(data.len()).unwrap().to_be_bytes());
+    let start = png.len();
+    png.extend_from_slice(kind);
+    png.extend_from_slice(data);
+    png.extend_from_slice(&crc32fast::hash(&png[start..]).to_be_bytes());
+}
+
+#[test]
 fn jpeg_prefixed_charx_keeps_assets_and_image_after_an_edit() {
     let bytes = jpeg_prefixed_charx();
     let card = Card::import(&bytes).unwrap();

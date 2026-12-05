@@ -378,17 +378,18 @@ impl Card {
 
     pub fn embedded_asset(&self, uri: &str) -> Result<Vec<u8>> {
         self.validate()?;
-        let archive = match self.format.as_str() {
-            "charx" => self.original.as_slice(),
-            "jpeg_charx" => &self.original[jpeg_end(&self.original)?..],
-            _ => {
-                return Err(Error::new(
-                    "unsupported_asset_container",
-                    "The card has no CHARX archive.",
-                ));
+        match self.format.as_str() {
+            "png" => png_asset(&self.original, uri),
+            "charx" => charx::asset(&self.original, uri),
+            "jpeg_charx" => {
+                let end = jpeg_end(&self.original)?;
+                charx::asset(&self.original[end..], uri)
             }
-        };
-        charx::asset(archive, uri)
+            _ => Err(Error::new(
+                "unsupported_asset_container",
+                "The card has no supported embedded asset container.",
+            )),
+        }
     }
 
     pub fn export_edited(&self, document: &Value) -> Result<Vec<u8>> {
@@ -742,6 +743,43 @@ fn scan_macros(
         }
         rest = &tail[end + 2..];
     }
+}
+
+fn png_asset(bytes: &[u8], uri: &str) -> Result<Vec<u8>> {
+    let name = uri.strip_prefix("__asset:").ok_or_else(|| {
+        Error::new(
+            "unsupported_asset_uri",
+            "The PNG asset URI requires the __asset: prefix.",
+        )
+    })?;
+    let missing = || {
+        Error::new(
+            "invalid_asset_reference",
+            "The embedded PNG asset does not exist.",
+        )
+    };
+    if name.is_empty() || name.contains('\0') {
+        return Err(missing());
+    }
+    for (kind, data) in png_chunks(bytes)? {
+        if kind != b"tEXt" {
+            continue;
+        }
+        let payload = data
+            .strip_prefix(b"chara-ext-asset_")
+            .map(|rest| rest.strip_prefix(b":").unwrap_or(rest))
+            .and_then(|rest| rest.strip_prefix(name.as_bytes()))
+            .and_then(|rest| rest.strip_prefix(b"\0"));
+        if let Some(payload) = payload {
+            return STANDARD.decode(payload).map_err(|_| {
+                Error::new(
+                    "invalid_asset_base64",
+                    "The embedded PNG asset is not valid Base64.",
+                )
+            });
+        }
+    }
+    Err(missing())
 }
 
 fn png_chunks(bytes: &[u8]) -> Result<Vec<(&[u8], &[u8])>> {
