@@ -8,7 +8,7 @@ use std::{
 };
 
 fn cli(directory: &Path, args: &[&str]) -> Value {
-    let output = Command::new(env!("CARGO_BIN_EXE_rustytavern"))
+    let output = Command::new(env!("CARGO_BIN_EXE_rustytavern-cli"))
         .arg("--home")
         .arg(directory)
         .args(args)
@@ -160,7 +160,7 @@ fn cli_import_prompt_chat_resume_regenerate_branch_and_export_work() {
             .count(),
         1
     );
-    let output = Command::new(env!("CARGO_BIN_EXE_rustytavern"))
+    let output = Command::new(env!("CARGO_BIN_EXE_rustytavern-cli"))
         .arg("--home")
         .arg(directory.path())
         .args([
@@ -188,7 +188,7 @@ fn cli_import_prompt_chat_resume_regenerate_branch_and_export_work() {
     assert_eq!(events.last().unwrap()["type"], "completed");
     let resumed = cli(directory.path(), &["session", "show", id, "--json"]);
     assert_eq!(resumed["history"].as_array().unwrap().len(), 3);
-    let output = Command::new(env!("CARGO_BIN_EXE_rustytavern"))
+    let output = Command::new(env!("CARGO_BIN_EXE_rustytavern-cli"))
         .arg("--home")
         .arg(directory.path())
         .args(["session", "regenerate", id])

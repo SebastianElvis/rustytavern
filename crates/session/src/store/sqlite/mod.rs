@@ -15,8 +15,11 @@ use std::{
     sync::{Mutex, MutexGuard},
 };
 
+#[derive(Clone)]
 pub struct SqliteStore {
-    connection: Mutex<Connection>,
+    connection: std::sync::Arc<Mutex<Connection>>,
+    expected: Option<(i64, Option<String>)>,
+    pending: Option<(String, String, i64, Value)>,
 }
 
 impl SqliteStore {
@@ -41,8 +44,92 @@ impl SqliteStore {
         transaction.execute_batch(include_str!("schema.sql"))?;
         transaction.commit()?;
         Ok(Self {
-            connection: Mutex::new(connection),
+            connection: Mutex::new(connection).into(),
+            expected: None,
+            pending: None,
         })
+    }
+    /// The view checks the caller's version inside each write transaction.
+    pub fn checked(&self, version: Option<i64>, title: Option<String>) -> Self {
+        Self {
+            expected: version.map(|v| (v, title)),
+            ..self.clone()
+        }
+    }
+    /// The same transaction saves the setting and its configuration revision.
+    pub fn with_setting(mut self, namespace: &str, id: &str, revision: i64, value: Value) -> Self {
+        self.pending = Some((namespace.into(), id.into(), revision, value));
+        self
+    }
+    fn check(&self, connection: &Connection, id: &str, title: bool) -> Result<()> {
+        if let Some((version, previous)) = &self.expected {
+            let current = read_session(connection, id)?;
+            if current.version != *version || (title && &current.title != previous) {
+                return Err(conflict());
+            }
+        }
+        Ok(())
+    }
+    pub fn submission(&self, id: &str, key: &str) -> Result<Option<Generation>> {
+        let conn = self.lock()?;
+        conn.query_row(
+            "SELECT payload FROM generations WHERE session_id=?1 AND idempotency_key=?2",
+            params![id, key],
+            |row| row.get(0),
+        )
+        .optional()?
+        .map(decode)
+        .transpose()
+    }
+    pub fn recent(&self, offset: usize) -> Result<Vec<Value>> {
+        let c = self.lock()?;
+        let mut query=c.prepare("SELECT id, json_extract(payload,'$.title'),json_extract(payload,'$.character_id'),json_extract(payload,'$.model'),version FROM sessions ORDER BY rowid DESC LIMIT 50 OFFSET ?")?;
+        let rows=query.query_map([offset as i64],|r| Ok(json!({"id":r.get::<_,String>(0)?,"title":r.get::<_,Option<String>>(1)?,"character_id":r.get::<_,String>(2)?,"model":r.get::<_,String>(3)?,"version":r.get::<_,i64>(4)?})))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+    pub fn page(&self, id: &str, before: Option<&str>, version: Option<i64>) -> Result<Value> {
+        let mut c = self.lock()?;
+        let tx = c.transaction()?;
+        let session = read_session(&tx, id)?;
+        if version.is_some_and(|v| v != session.version) {
+            return Err(conflict());
+        }
+        let mut cursor = before.map(String::from).or(session.head.clone());
+        let mut page = Vec::new();
+        let mut query = tx.prepare_cached(
+            "SELECT parent_id,role,text,generation_id FROM messages WHERE id=? AND session_id=?",
+        )?;
+        let mut siblings = tx.prepare_cached(
+            "SELECT id FROM messages WHERE session_id=? AND parent_id IS ? ORDER BY seq",
+        )?;
+        while let Some(node) = cursor.take() {
+            let (parent, role, text, generation): (Option<String>, String, String, Option<String>) =
+                query.query_row(params![node, id], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                })?;
+            let alternatives = siblings
+                .query_map(params![id, parent], |r| r.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            page.push(json!({"id":node,"parent_id":parent,"role":decode::<Role>(role)?,"text":text,"generation_id":generation,"alternatives":alternatives}));
+            cursor = parent;
+            if page.len() == 50 {
+                break;
+            }
+        }
+        page.reverse();
+        let last: Option<Generation> = tx
+            .query_row(
+                "SELECT payload FROM generations WHERE session_id=? ORDER BY rowid DESC LIMIT 1",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .map(decode)
+            .transpose()?;
+        let last=last.map(|g|json!({"id":g.id,"status":g.status,"draft":g.draft,"accepted_message":g.accepted_message,"mode":g.mode,"error":g.error,"usage":g.usage}));
+        Ok(
+            json!({"session":{"id":id,"title":session.title,"head":session.head,"character_id":session.character_id,"persona_id":session.persona_id,"model":session.model,"version":session.version,"provider":session.provider,"hidden":session.hidden,"worldbook_ids":session.worldbook_ids,"options":session.options,"revision":session.configuration().ok().map(|r|r.revision)},"messages":page,"before":cursor,"last":last}),
+        )
     }
     fn lock(&self) -> Result<MutexGuard<'_, Connection>> {
         self.connection
@@ -302,6 +389,8 @@ impl StoreBackend for SqliteStore {
         self.worldbooks(&configuration.worldbook_ids)?;
         let mut connection = self.lock()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        self.check(&transaction, id, false)?;
+
         let mut session = read_session(&transaction, id)?;
         if session.version != expected_version || active_owner(&transaction, id, now_ms())? {
             return Err(conflict());
@@ -312,6 +401,12 @@ impl StoreBackend for SqliteStore {
         read_payload::<Card>(&transaction, "cards", &configuration.character_id)?
             .ensure_compatible(configuration.accept_reduced)?;
         read_payload::<Persona>(&transaction, "personas", &configuration.persona_id)?;
+        if let Some((namespace, key, revision, settings)) = &self.pending {
+            if key != id {
+                return Err(conflict());
+            }
+            append_state(&transaction, namespace, key, Some(*revision), settings)?;
+        }
         session.append_configuration(configuration)?;
         transaction.execute(
             "UPDATE sessions SET payload=?2,version=version+1 WHERE id=?1",
@@ -374,6 +469,8 @@ impl StoreBackend for SqliteStore {
                 });
             }
         }
+
+        self.check(&transaction, input.session_id, false)?;
         let session = read_session(&transaction, input.session_id)?;
         if session.version != input.expected_version
             || active_owner(&transaction, &session.id, input.now)?
@@ -675,6 +772,8 @@ impl StoreBackend for SqliteStore {
     fn select_head(&self, session: &str, node: &str) -> Result<Session> {
         let mut connection = self.lock()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        self.check(&transaction, session, false)?;
+
         if active_owner(&transaction, session, now_ms())? {
             return Err(conflict());
         }
@@ -697,6 +796,8 @@ impl StoreBackend for SqliteStore {
     fn edit(&self, session: &str, node: &str, text: &str) -> Result<Message> {
         let mut connection = self.lock()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        self.check(&transaction, session, false)?;
+
         if active_owner(&transaction, session, now_ms())? {
             return Err(conflict());
         }
@@ -723,6 +824,8 @@ impl StoreBackend for SqliteStore {
     fn fork_session(&self, id: &str, node: &str) -> Result<Session> {
         let mut connection = self.lock()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        self.check(&transaction, id, false)?;
+
         let mut session = read_session(&transaction, id)?;
         let messages = read_messages(&transaction, id)?;
         let mut path = Vec::new();
@@ -770,6 +873,8 @@ impl StoreBackend for SqliteStore {
     fn rename_session(&self, id: &str, title: &str) -> Result<Session> {
         let mut connection = self.lock()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        self.check(&transaction, id, true)?;
+
         let mut session = read_session(&transaction, id)?;
         let title = title.trim();
         session.title = (!title.is_empty()).then(|| title.to_owned());
@@ -784,6 +889,8 @@ impl StoreBackend for SqliteStore {
     fn delete_session(&self, id: &str) -> Result<()> {
         let mut connection = self.lock()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        self.check(&transaction, id, false)?;
+
         if active_owner(&transaction, id, now_ms())? {
             return Err(conflict());
         }
@@ -796,6 +903,8 @@ impl StoreBackend for SqliteStore {
     fn hide_message(&self, id: &str, node: &str, hidden: bool) -> Result<Session> {
         let mut connection = self.lock()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        self.check(&transaction, id, false)?;
+
         if active_owner(&transaction, id, now_ms())? {
             return Err(conflict());
         }
@@ -833,6 +942,8 @@ impl StoreBackend for SqliteStore {
         }
         let mut connection = self.lock()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        self.check(&transaction, id, false)?;
+
         if active_owner(&transaction, id, now_ms())? {
             return Err(conflict());
         }
@@ -866,6 +977,8 @@ impl StoreBackend for SqliteStore {
     ) -> Result<Message> {
         let mut connection = self.lock()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        self.check(&transaction, id, false)?;
+
         let session = read_session(&transaction, id)?;
         if session.version != expected_version || active_owner(&transaction, id, now_ms())? {
             return Err(conflict());

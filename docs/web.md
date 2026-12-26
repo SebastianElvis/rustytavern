@@ -1,0 +1,135 @@
+# Local daemon and browser client
+
+One user can use the terminal and browser on the same computer.
+Both clients send commands to one persistent Rust daemon.
+The daemon uses the Rust library for both clients.
+
+![The CLI and the browser call the same HTTP API on the persistent daemon.](assets/web-architecture.svg)
+
+`rtcli` and `rtd` are aliases for `rustytavern-cli` and `rustytavernd`.
+The shaded area shows the daemon. The dashed boxes show external services.
+MCP means Model Context Protocol.
+
+[TikZ source](assets/web-architecture.tex) · [PDF](assets/web-architecture.pdf) · [SVG](assets/web-architecture.svg) · [Browser design](web-design.md) · [Feature map](compatibility.md#client-features)
+
+## Start the app
+
+Run these commands from the repository root on macOS or Linux.
+The local build uses Rust 1.99 or later, Node.js 24 or later and npm.
+
+```sh
+./scripts/build-local.sh
+./target/debug/rtcli web
+```
+
+- The CLI starts the daemon if necessary. The daemon stays active when a client exits.
+- Run `./target/debug/rtcli` to open the terminal.
+- Run `./target/debug/rtcli stop` to stop the daemon. This command cancels active replies.
+- Run `./target/debug/rtd --open` to start the daemon in the foreground and open the browser.
+- Add `--home DIR` to either command to select another home. The default is `~/.rustytavern`.
+- Use `rtd --port PORT` to select a fixed loopback port. The default port is automatic.
+- Use `rtd --web-dir DIR` to select a static build. The daemon checks `web` beside the binary first. Development builds can use `web/dist` in the repository.
+- Run `rtcli web` again if a tab expires or the daemon restarts.
+
+The daemon does not register a system service. You can start `rustytavernd` under a process manager.
+The daemon serves the browser files itself. Node.js runs only during development and packaging.
+
+## First chat
+
+1. Select **Connect provider**. Select a provider type. Enter the model and provider details.
+2. Select **Characters**. Import a card or try Mira.
+3. Create a persona. Select the greeting. Select **Start chat**.
+4. Send a message. Open **Tools** to inspect skills and MCP servers.
+5. Use **Chat settings** for one chat. Use **Settings** for defaults.
+
+Existing homes keep their SQLite data and `config.toml`.
+The runtime records the executable identity in the chat configuration.
+An older CLI build can have a different identity.
+Use **Chat settings → Apply defaults** or `rtcli session configure SESSION_ID` to adopt the new configuration.
+Review the model, limits and plugins first. Switching clients on the same daemon preserves that identity.
+Stop the old daemon before you upgrade the binaries.
+
+## Components
+
+| Location | Responsibility |
+| --- | --- |
+| [Product library](../crates/tavern/README.md) | The library owns configuration, plugin composition, model calls and durable state. Embedders can still use it directly. |
+| [Server](../crates/server/README.md) | Axum serves the API and static files. The daemon holds the home lock, SQLite connection, generation handles and approval queues. |
+| [CLI](../crates/cli/README.md) | The CLI owns terminal input, script flags, local file paths, output, signals and exit codes. |
+| [Web client](../web/README.md) | React and TypeScript manage navigation, forms, the transcript, drafts and browser downloads. |
+
+The server binds `127.0.0.1`. The daemon takes an exclusive lock on `.daemon.lock`.
+It writes a port and a random token to `.rustytavern-server.json` in the home.
+Unix permissions limit access to the file owner. Protect the entire home.
+The CLI checks the daemon before each connection. The CLI disables proxies and redirects for this connection.
+The browser receives a single-use code in a URL fragment. The code expires after 90 seconds.
+The browser removes the fragment and exchanges the code for a token in tab storage.
+That token expires after 24 hours. The daemon checks the host, origin and access token.
+
+## HTTP API
+
+All routes use `/api/v1`. Clients send JSON and a bearer token.
+Only `POST /pair` accepts a code without a token.
+The [Rust protocol](../crates/server/src/protocol.rs) defines the command types for both clients.
+The [browser types](../web/src/api.d.ts) come from the command schema.
+
+| Method and path | Result |
+| --- | --- |
+| `GET /health`, `GET /openapi.json` | The daemon returns the API version or the route and command schema. |
+| `GET /bootstrap?offset=0` | The daemon returns 50 chats, library summaries, public settings and a settings tag. |
+| `GET /sessions/{id}` | The daemon returns the selected branch, alternatives and the last generation. Use `before` and `version` for earlier pages. |
+| `GET /portraits/{id}` | The daemon returns the PNG card or its embedded portrait. |
+| `POST /commands` | The daemon runs a shared command. A generation returns `generation_id`. An export returns `download` with base64 data. |
+| `POST /settings` | The daemon checks the settings tag. It saves the change or returns an approval ID. |
+| `POST /tools` | The daemon lists tools, reads skill instructions, previews a card or tests one MCP connection. |
+| `GET /generations/{id}` | The daemon returns the saved draft, status, usage, error and pending approvals. |
+| `GET /generations/{id}/events` | The daemon sends server-sent events. The client reads the saved result after `settled`. |
+| `POST /generations/{id}/cancel` | The daemon requests cancellation. |
+| `POST /generations/{id}/approvals` | The daemon accepts `call_id` and `allow` for one pending call. |
+| `POST /control/{action}` | The CLI opens a browser, reviews local changes, reads terminal data or stops the daemon. Browser tokens cannot use these controls. |
+
+For example, `rtcli session list` and the browser can send this body to `POST /commands`.
+
+```json
+{"command":{"op":"session","command":{"op":"list"}}}
+```
+
+The browser sends the chat version with changes. A rename also supplies the previous title.
+The daemon checks these values inside the write transaction.
+A settings change uses a separate tag. A stale tag returns HTTP 412.
+A chat conflict returns HTTP 409. Refresh the view before you edit it again.
+A chat submission uses an idempotency key. Repeating the same submission returns its original generation ID.
+Clients read local files and send base64 data in `upload`. Clients write downloads to the selected destination.
+
+## Generation and tools
+
+The daemon owns the generation after the HTTP command returns.
+It retains up to 512 recent events per run. A client can reconnect while the run continues.
+A gap requires the client to read the durable draft. A disconnected run can continue for 60 seconds.
+The daemon cancels an unanswered tool request after five minutes.
+The first decision resolves a call. A later decision receives HTTP 409.
+
+**Tools** shows the effective skill catalog and MCP configuration.
+**Settings → Manage tools** manages the defaults.
+A connection test starts the configured process or contacts the configured HTTP server.
+The test lists tool definitions. It invokes no tool.
+The user can enable or disable a server independently of a connection test.
+
+A new folder, MCP server, plugin installation or advanced plugin override requires local review.
+The browser shows an approval ID. Run `rtcli authorize ID` with the same home within five minutes.
+Read the request before you type `yes`. A new MCP server starts disabled.
+Refresh the browser after approval. Store provider keys in the provider form.
+Keep private MCP environment values in `config.toml`.
+
+## Delivery plan
+
+| Stage | Verification |
+| --- | --- |
+| Shared commands | The existing CLI tests exercise the daemon through HTTP. |
+| Persistent home | The [daemon tests](../crates/cli/tests/daemon.rs) check reuse, exclusive ownership, restart, pairing, access limits and stale settings. |
+| Conversation | The [browser test](../web/tests/chat.spec.ts) starts with an empty home. It sends a message and reads a CLI rename. |
+| Tools and recovery | The browser test reloads during skill approval. It changes alternatives, stops a reply and keeps partial text. It exports the chat and tests a local MCP server. |
+| Packaging | CI checks the command schema and the web build. Release archives contain two binaries, aliases and the static browser client. |
+
+Rebuild the architecture figure with `make -C docs/assets web-architecture.svg`.
+The build uses TeX Live, Fira Sans, `latexmk` and `pdftocairo`.

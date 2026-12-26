@@ -8,7 +8,12 @@ license.workspace = true
 repository.workspace = true
 description = "The command interface for the RustyTavern runtime."
 
+default-run = "rustytavern-cli"
+
 [dependencies]
+rustytavern-server.workspace = true
+reqwest.workspace = true
+uuid.workspace = true
 rustytavern.workspace = true
 clap.workspace = true
 serde.workspace = true
@@ -32,5 +37,9 @@ tempfile.workspace = true
 crc32fast.workspace = true
 
 [[bin]]
-name = "rustytavern"
+name = "rustytavern-cli"
 path = "src/main.rs"
+
+[[bin]]
+name = "rustytavernd"
+path = "src/daemon.rs"

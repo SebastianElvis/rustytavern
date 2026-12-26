@@ -3,13 +3,18 @@
 RustyTavern gives a local character the ability to help through action, media, memory, and realtime conversation.
 The character keeps its identity across sessions through cards, personas, worldbooks, and durable history.
 The Rust library supplies the harness. The interactive CLI and script interface expose the same product behavior.
-The project excludes a web frontend and a web backend.
+The [local Rust daemon](web.md) supports one user on one computer.
+The CLI and browser use the same HTTP API.
+The [browser design](web-design.md) follows the familiar chat layout of RisuAI and SillyTavern.
+The browser uses soft, warm colors. It shows one composer with a Tools button for skills and MCP servers.
 
 ## Required target
 
 The full target includes all four horizons below. The MVP defines the first useful product, not the full goal.
 Each horizon extends the same persistent character. A later horizon must preserve the earlier user workflows.
 The roadmap sets product outcomes without dates. The current implementation does not satisfy the MVP exit criteria.
+The browser client follows the same horizons. Each feature needs library support before the browser can offer it.
+The [web release plan](web.md#delivery-plan) defines separate acceptance tests for the browser.
 
 ## Horizon 1: A character that can act
 

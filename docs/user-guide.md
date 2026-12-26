@@ -1,8 +1,17 @@
 # User guide
 
+## Local daemon
+
+Run `rtcli web` to open the browser. Run `rtcli` to open the terminal.
+The CLI starts `rustytavernd` when necessary. Both clients share one home.
+Run `rtcli stop` to stop the daemon. Use `--home DIR` for each command that uses another home.
+The [daemon guide](web.md) explains setup, pairing, upgrades and local approval.
+The [feature map](compatibility.md#client-features) lists the browser controls for CLI operations.
+The examples use the compatibility alias `rustytavern` for `rustytavern-cli`.
+
 ## Interactive terminal
 
-The `rustytavern` binary opens an interactive conversation by default. The terminal writes the chat history into the native terminal scrollback.
+The `rustytavern-cli` binary opens an interactive conversation by default. The terminal writes the chat history into the native terminal scrollback.
 A live area below the history shows the active reply, the message composer, and a status line. Dialogs use the alternate screen.
 Slash commands open forms and selectors. The forms do not require command flags.
 The existing command surface remains available for scripts.
@@ -151,7 +160,7 @@ The setup form saves a pasted key as `api_key` in `config.toml`. A session recor
 
 ## CLI reference
 
-The binary name is `rustytavern`. The binary opens an interactive conversation when the caller supplies no subcommand.
+The binary name is `rustytavern-cli`. The binary opens an interactive conversation when the caller supplies no subcommand.
 The terminal requires an interactive input and output device. The remaining sections define the script interface.
 The global `--home PATH` option selects the home directory. The default is `RUSTYTAVERN_HOME`, then `~/.rustytavern`.
 The home directory holds two files: `config.toml` for every setting and `rustytavern.db` for cards, personas, sessions, and plugin state.
@@ -364,7 +373,7 @@ The [plugins module](../crates/tavern/README.md) lists each plugin ID, grant, an
 The `chat --events` command prints a `tool_call` and a `tool_result` event for each tool call. The terminal shows each tool call as a step.
 A tool in `confirm_tools` waits for approval. The runtime emits a `tool_approval` event with the call name, its arguments, and a `call_id`.
 The terminal asks for the y key. Parallel calls wait together, and the terminal asks about each call in order. `GenerationHandle::approver` lists the calls that wait.
-The `chat` command declines the call unless the global `--approve-tools` option is present. The model receives a declined call as a skipped result. The provider timeout does not count the time that a call waits for approval.
+The `chat` command declines the call unless the global `--approve-tools` option is present. The model receives a declined call as a skipped result. The runtime pauses the deadline from the first approval request to the last decision.
 A call to an unknown tool, or a call with invalid arguments, returns its reason to the model as a skipped result. The model can then call the tool again or reply.
 A repeated truncated reply emits a `draft_reset` event. Its `text` holds the kept draft. The `chat` command starts a new line with the kept draft.
 The larger output cap applies only to the repeated turn and stays within the output limit of the model in the Rig catalog. A repeated turn does not count as a tool step.
@@ -406,6 +415,7 @@ Later `chat`, `session retry`, `session regenerate`, and `prompt inspect` comman
 
 ```sh
 cargo run --locked -- --home ./home session configure SESSION_ID
+cargo run --locked -- --home ./home session configure SESSION_ID --model MODEL --keep-prompt
 cargo run --locked -- --home ./home session configure SESSION_ID --provider openrouter --model openai/gpt-4.1-nano
 cargo run --locked -- --home ./home session configure SESSION_ID --context-limit 16384 --output-limit 512 --expected-version VERSION
 ```

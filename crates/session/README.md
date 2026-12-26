@@ -8,6 +8,9 @@ The crate owns conversation records, pure prompt compilation, and durable storag
 - The `provider` module defines provider settings and capabilities.
 - The `prompt` module defines prompt profiles, context selection, contributions, and saved enrichment.
 - The `store` module defines `StoreBackend` and exports `SqliteStore`.
+- `SqliteStore::recent` and `SqliteStore::page` return up to 50 records per page.
+- The daemon uses `checked` to check a client version inside each write transaction.
+- The store saves a pending plugin setting and the chat configuration revision in one transaction.
 
 ## Design
 

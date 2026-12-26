@@ -27,7 +27,7 @@ pub(crate) async fn activate(context: &mut PluginContext, configuration: &Value)
         Value::Null => BTreeMap::new(),
         servers => serde_json::from_value(servers.clone())?,
     };
-    let tools = connect(context, servers).await?;
+    let tools = connect(Some(context), servers).await?;
     context.register("tools.mcp/1", Arc::new(tools))
 }
 
@@ -46,7 +46,7 @@ struct McpServer {
 }
 
 async fn connect(
-    context: &mut PluginContext,
+    mut context: Option<&mut PluginContext>,
     servers: BTreeMap<String, McpServer>,
 ) -> Result<ToolSet> {
     let mut tools: ToolSet = Vec::new();
@@ -79,7 +79,9 @@ async fn connect(
             .map_err(|_| failed())??;
         let connection = McpConnection::new(service);
         let listed = connection.tools().await.map_err(|_| failed())?;
-        context.own(move || drop(connection));
+        if let Some(ctx) = context.as_deref_mut() {
+            ctx.own(move || drop(connection));
+        }
         for tool in listed {
             let mut name = format!("{server}__{}", tool.name())
                 .chars()
@@ -98,4 +100,27 @@ async fn connect(
         }
     }
     Ok(tools)
+}
+
+pub async fn test_server(name: &str, configuration: Value) -> Result<Value> {
+    let mut config: McpServer = serde_json::from_value(configuration)?;
+    config.disabled = false;
+    let tools = tokio::time::timeout(
+        Duration::from_secs(30),
+        connect(None, BTreeMap::from([(name.into(), config)])),
+    )
+    .await
+    .map_err(|_| Error::new("mcp_connect", "The server did not respond."))??;
+    let mut names = std::collections::BTreeSet::new();
+    let definitions = tools
+        .iter()
+        .map(|tool| tool.definition())
+        .collect::<Vec<_>>();
+    if definitions.iter().any(|tool| !names.insert(&tool.name)) {
+        return Err(Error::new(
+            "invalid_tool",
+            "The server has duplicate tool names.",
+        ));
+    }
+    Ok(serde_json::to_value(definitions)?)
 }

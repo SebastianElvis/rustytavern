@@ -1,10 +1,10 @@
 # Terminal interface
 
-The crate supplies the `rustytavern` executable.
+The crate builds `rustytavern-cli` and `rustytavernd`. The [local build](../../docs/web.md) adds the aliases `rtcli` and `rtd`.
 
 ## Interface
 
-The binary opens an interactive conversation by default.
+The CLI opens an interactive conversation by default.
 Slash commands open configuration forms and selectors.
 Script commands expose the same typed operations.
 The [terminal guide](../../docs/user-guide.md#interactive-terminal) defines user tasks and keys.
@@ -13,16 +13,16 @@ The [terminal guide](../../docs/user-guide.md#interactive-terminal) defines user
 
 The CLI owns terminal state and rendering.
 The library owns product behavior and durable history.
-The terminal and script modes share typed command handlers.
+The terminal and scripts use the same HTTP commands as the browser.
 The terminal forwards cancellation and waits for durable completion.
 
-`src/main.rs` defines startup and command records.
+`src/main.rs` starts the CLI. `src/daemon.rs` starts the daemon.
+`src/client.rs` connects to the daemon for the selected home.
+The CLI starts the daemon if necessary. The daemon remains active after the CLI exits.
 `src/batch.rs` adapts typed operations to script or captured output.
 `src/terminal/` owns the event loop, forms, selections, and rendering.
 
-The manifest declares one `[[bin]]` target.
-The target name is `rustytavern`.
-The virtual root manifest owns workspace configuration.
+The [server crate](../server/README.md) owns the protocol and shared command handlers.
 
 ## Dependencies
 
@@ -36,6 +36,7 @@ The [workspace guide](../../docs/architecture.md#workspace-boundaries) records t
 The repository root supports this command.
 
 ```sh
+cargo build --locked -p rustytavern-cli
 cargo test --locked -p rustytavern-cli
 cargo run --locked -p rustytavern-cli
 ```

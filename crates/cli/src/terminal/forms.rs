@@ -32,7 +32,7 @@ impl Ui {
                 ],
             ),
             FormKind::Provider(name) => {
-                let selected = Application::open(&self.path)
+                let selected = View::open(&self.path)
                     .ok()
                     .and_then(|app| app.config.providers.get(name).map(|p| p.settings.clone()));
                 let config = selected.unwrap_or_default();
@@ -127,11 +127,7 @@ impl Ui {
             ),
             FormKind::Edit(id) => {
                 let current = self.stored(|app, session| {
-                    let message = app
-                        .store
-                        .messages(session)?
-                        .into_iter()
-                        .find(|m| m.id == *id);
+                    let message = app.messages(session)?.into_iter().find(|m| m.id == *id);
                     Ok(message.map(|m| m.text))
                 });
                 (
@@ -140,14 +136,14 @@ impl Ui {
                 )
             }
             FormKind::Rename => {
-                let current = self.stored(|app, session| Ok(app.store.session(session)?.title));
+                let current = self.stored(|app, session| Ok(app.session(session)?.title));
                 (
                     "Rename this chat",
                     vec![field("Name · empty removes it", &current)],
                 )
             }
             FormKind::Options => {
-                let prompt = Application::open(&self.path)
+                let prompt = View::open(&self.path)
                     .ok()
                     .and_then(|app| app.config.prompt)
                     .unwrap_or_default();
@@ -193,7 +189,7 @@ impl Ui {
                 )
             }
             FormKind::Agent => {
-                let policy = Application::open(&self.path)
+                let policy = View::open(&self.path)
                     .and_then(|app| super::commands::agent_policy(&app.config))
                     .unwrap_or_default();
                 let tools = policy.confirm_tools.into_iter().collect::<Vec<_>>();
@@ -220,20 +216,15 @@ impl Ui {
                 )
             }
             FormKind::Memory => {
-                use rustytavern::runtime::memory::{Memory, visible};
-                let memory = self
+                let memory: rustytavern::runtime::memory::Memory = self
                     .preferences
                     .session
                     .as_deref()
                     .and_then(|id| {
-                        let app = Application::open(&self.path).ok()?;
-                        let session = app.store.session(id).ok()?;
-                        let history = visible(app.store.as_ref(), &session).ok()?;
-                        Some(
-                            Memory::load(app.store.as_ref(), &session)
-                                .ok()?
-                                .current(&history),
+                        serde_json::from_value(
+                            View::open(&self.path).ok()?.memory(id).ok()?["memory"].take(),
                         )
+                        .ok()
                     })
                     .unwrap_or_default();
                 (
@@ -263,11 +254,11 @@ impl Ui {
         });
     }
     /// The method reads a text of the open chat. A missing chat or text gives an empty text.
-    fn stored(&self, read: impl FnOnce(&Application, &str) -> Result<Option<String>>) -> String {
+    fn stored(&self, read: impl FnOnce(&View, &str) -> Result<Option<String>>) -> String {
         let Some(session) = &self.preferences.session else {
             return String::new();
         };
-        Application::open(&self.path)
+        View::open(&self.path)
             .and_then(|app| read(&app, session))
             .ok()
             .flatten()
@@ -324,7 +315,7 @@ impl Ui {
             FormKind::Setup(vendor) => {
                 let endpoint = values.get(1).map_or("", |value| value.trim());
                 let (kind, key) = connection(vendor, values[0].trim(), endpoint)?;
-                let old = Application::open(&self.path)?
+                let old = View::open(&self.path)?
                     .config
                     .providers
                     .remove(kind)
@@ -461,7 +452,7 @@ impl Ui {
                 After::Say("The chat has the new name."),
             ),
             FormKind::Options => {
-                let mut app = Application::open(&self.path)?;
+                let app = View::open(&self.path)?;
                 let mut prompt = app.config.prompt.clone().unwrap_or_default();
                 prompt.history_limit = number(&values[0])?;
                 prompt.memory_interval = Some(number(&values[1])?);
@@ -485,12 +476,11 @@ impl Ui {
                         "The context limit must be larger than the output limit.",
                     ));
                 }
-                app.config.prompt = Some(prompt);
-                app.save_config()?;
+                app.save(json!({"prompt":prompt}))?;
                 return self.apply("The prompt and memory settings are saved.");
             }
             FormKind::Agent => {
-                let mut app = Application::open(&self.path)?;
+                let app = View::open(&self.path)?;
                 let mut policy = super::commands::agent_policy(&app.config)?;
                 policy.max_steps = number(&values[0])?;
                 if !(1..=64).contains(&policy.max_steps) {
@@ -508,8 +498,7 @@ impl Ui {
                 policy.retry_truncated = number(&values[2])?;
                 policy.max_tokens = number(&values[3])? as u64;
                 let table = serde_json::to_value(policy)?;
-                app.config.plugins.entries.insert("agent".into(), table);
-                app.save_config()?;
+                app.save(json!({"agent":table}))?;
                 return self.apply("The agent settings are saved.");
             }
             FormKind::Memory => (
@@ -570,6 +559,7 @@ impl Ui {
             return Ok(());
         };
         let command = SessionCommand::Configure {
+            keep_prompt: false,
             session: session.clone(),
             provider: Some(provider.clone()),
             model: Some(model.clone()),
@@ -697,16 +687,7 @@ fn wrapped(name: &'static str, value: &str) -> Field {
 
 /// The function decodes the card picture. A PNG card is the picture. A CHARX card holds an icon asset.
 fn portrait(card: &rustytavern::card::Card) -> Option<image::DynamicImage> {
-    let bytes = if card.format == "png" {
-        std::borrow::Cow::Borrowed(&card.original[..])
-    } else {
-        let assets = card.data()["assets"].as_array()?;
-        let icons = || assets.iter().filter(|asset| asset["type"] == "icon");
-        let icon = icons()
-            .find(|asset| asset["name"] == "main")
-            .or_else(|| icons().next())?;
-        std::borrow::Cow::Owned(card.embedded_asset(icon["uri"].as_str()?).ok()?)
-    };
+    let bytes = card.portrait()?;
     Some(image::load_from_memory(&bytes).ok()?.thumbnail(1024, 1024))
 }
 

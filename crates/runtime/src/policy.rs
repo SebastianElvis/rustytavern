@@ -58,43 +58,40 @@ impl From<usize> for AgentPolicy {
 #[derive(Default)]
 pub(super) struct Approvals {
     /// The open requests in arrival order: the call ID, the answer channel, and the call text.
-    pending: Mutex<Vec<(String, oneshot::Sender<bool>, String)>>,
-    /// The time that the run waited for the user. The driver deadline excludes it.
-    waited: Mutex<Duration>,
-}
-impl Approvals {
-    pub(super) fn waiting(&self) -> bool {
-        self.pending.lock().is_ok_and(|pending| !pending.is_empty())
-    }
-    pub(super) fn waited(&self) -> Duration {
-        self.waited.lock().map_or(Duration::ZERO, |waited| *waited)
-    }
+    pending: Vec<(String, oneshot::Sender<bool>, String)>,
+    /// Parallel requests share one wait interval.
+    pub(super) started: Option<Instant>,
+    pub(super) waited: Duration,
 }
 
 /// The handle answers the approval requests of one generation.
 #[derive(Clone, Default)]
-pub struct Approver(pub(super) Arc<Approvals>);
+pub struct Approver(pub(super) Arc<Mutex<Approvals>>);
 impl Approver {
     /// The method answers one `tool_approval` event. It returns false for an unknown call ID.
     pub fn approve(&self, call_id: &str, allow: bool) -> bool {
-        let sender = self.0.pending.lock().ok().and_then(|mut pending| {
-            let index = pending.iter().position(|(id, _, _)| id == call_id)?;
-            Some(pending.remove(index).1)
+        let sender = self.0.lock().ok().and_then(|mut state| {
+            let index = state.pending.iter().position(|(id, _, _)| id == call_id)?;
+            let sender = state.pending.remove(index).1;
+            if state.pending.is_empty()
+                && let Some(start) = state.started.take()
+            {
+                state.waited += start.elapsed();
+            }
+            Some(sender)
         });
         sender.is_some_and(|sender| sender.send(allow).is_ok())
     }
-    /// The method lists the open requests in arrival order: the call ID and the call text.
+    /// The method lists the open requests in arrival order.
     pub fn pending(&self) -> Vec<(String, String)> {
-        let pending = self.0.pending.lock();
-        pending.map_or_else(
-            |_| Vec::new(),
-            |pending| {
-                pending
-                    .iter()
-                    .map(|(id, _, text)| (id.clone(), text.clone()))
-                    .collect()
-            },
-        )
+        let Ok(state) = self.0.lock() else {
+            return Vec::new();
+        };
+        state
+            .pending
+            .iter()
+            .map(|(id, _, text)| (id.clone(), text.clone()))
+            .collect()
     }
 }
 
@@ -120,7 +117,7 @@ pub(super) struct PolicyHook {
     pub(super) policy: AgentPolicy,
     pub(super) sink: EventSink,
     pub(super) generation_id: String,
-    pub(super) approvals: Arc<Approvals>,
+    pub(super) approvals: Arc<Mutex<Approvals>>,
     pub(super) cancellation: CancellationToken,
 }
 
@@ -130,22 +127,18 @@ impl PolicyHook {
     async fn approval(&self, call_id: String, name: &str, args: &str) -> bool {
         let (sender, receiver) = oneshot::channel();
         let text = format!("{name} {args}");
-        if let Ok(mut pending) = self.approvals.pending.lock() {
-            pending.push((call_id.clone(), sender, text.clone()));
+        if let Ok(mut state) = self.approvals.lock() {
+            state.started.get_or_insert_with(Instant::now);
+            state.pending.push((call_id.clone(), sender, text.clone()));
         }
-        let started = Instant::now();
         let mut event = RuntimeEvent::new("tool_approval", &self.generation_id);
         event.text = Some(text);
         event.call_id = Some(call_id);
         self.sink.deliver(event).await;
-        let answer = tokio::select! {
+        tokio::select! {
             _ = self.cancellation.cancelled() => false,
             answer = receiver => answer.unwrap_or(false),
-        };
-        if let Ok(mut waited) = self.approvals.waited.lock() {
-            *waited += started.elapsed();
         }
-        answer
     }
 }
 

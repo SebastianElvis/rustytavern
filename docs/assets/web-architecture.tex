@@ -1,0 +1,71 @@
+\documentclass[tikz,border=4pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage[sfdefault,lining]{FiraSans}
+\usepackage{mathtools}
+\usetikzlibrary{arrows.meta,backgrounds,calc,decorations.pathreplacing,fit,
+  positioning,shapes.geometric}
+
+\definecolor{ink}{HTML}{23373B}
+\definecolor{primary}{HTML}{9FCFCC}
+\definecolor{store}{HTML}{D3DADD}
+\definecolor{zone}{HTML}{F2F5F6}
+\tikzset{
+  box/.style={draw=none,rounded corners=2pt,minimum height=9mm,text=ink,
+    text width=21mm,align=center,inner sep=3pt,font=\fontsize{9}{11}\selectfont},
+  component/.style={box,fill=primary},
+  actor/.style={box,draw=ink,line width=.6pt,fill=white,rounded corners=4.5mm},
+  datastore/.style={box,cylinder,shape border rotate=90,aspect=.25,fill=store},
+  external/.style={box,draw=ink,line width=.6pt,dashed,fill=white},
+  relation/.style={-{Stealth[length=2.2mm]},draw=ink,line width=.7pt},
+  edge label/.style={font=\fontsize{8.5}{10}\selectfont,text=ink,inner sep=2pt},
+  group/.style={fill=zone,rounded corners=3pt,inner sep=4mm},
+  heading/.style={font=\bfseries\fontsize{10}{12}\selectfont,text=ink},
+}
+
+\begin{document}
+\pagecolor{white}
+\begin{tikzpicture}[x=1mm,y=-1mm,
+  unit/.style={component,text width=52mm,minimum height=15mm},
+  part/.style={component,text width=34mm,minimum height=15mm},
+  resource/.style={text width=33mm,minimum height=13mm},
+  access/.style={relation,{Stealth[length=2.2mm]}-{Stealth[length=2.2mm]}},
+  launch/.style={relation,dashed},
+  caption/.style={edge label,above=1mm}
+]
+  \path[group] (0,49) rectangle (177,140);
+  \node[heading] at (88.5,56) {Persistent daemon: rustytavernd (rtd)};
+  \node[actor,text width=32mm] (user) at (88.5,6) {\textbf{Local user}};
+  \node[unit] (browser) at (141,26) {\textbf{Browser client}\\React and TypeScript};
+  \node[unit] (cli) at (36,26) {\textbf{rustytavern-cli (rtcli)}\\Terminal and scripts};
+  \node[component,text width=169mm,minimum height=14mm] (server) at (88.5,71)
+    {\textbf{Local HTTP API}\\Commands, event streams and tool approval};
+  \node[component,text width=169mm,minimum height=14mm] (app) at (88.5,98)
+    {\textbf{Shared Rust library}\\Application setup, configuration and plugin management};
+  \node[part] (session) at (64,127) {\textbf{Sessions}\\Prompts and storage};
+  \node[part] (runtime) at (109,127) {\textbf{Runtime}\\Reply generation};
+  \node[part] (tools) at (154,127) {\textbf{Tool plugins}\\Local skills and MCP};
+  \node[part,text width=30mm] (core) at (24,127) {\textbf{Core}\\Cards and formats};
+  \node[datastore,resource,anchor=shape center] (config) at (21,163) {\textbf{Settings}\\config.toml};
+  \node[datastore,resource,anchor=shape center] (db) at (64,163) {\textbf{Chat history}\\rustytavern.db};
+  \node[external,resource] (models) at (109,163) {\textbf{Model providers}};
+  \node[external,resource] (mcp) at (154,163) {\textbf{MCP servers}};
+
+  \draw[access,rounded corners=1mm] (user) -| node[caption,pos=.27] {Chat and settings} (browser);
+  \draw[access,rounded corners=1mm] (user) -| node[caption,pos=.25] {Commands} (cli);
+  \foreach \client in {cli,browser}{
+    \draw[relation] ([xshift=-9mm]\client.south) -- node[edge label,left=1mm,pos=.24] {Requests} ([xshift=-9mm]\client.south |- server.north);
+    \draw[relation] ([xshift=9mm]\client.south |- server.north) -- node[edge label,right=1mm,align=left,pos=.76] {Replies\\and events} ([xshift=9mm]\client.south);
+  }
+  \draw[access] (server.south) -- node[edge label,right=1mm] {Library calls} (app.north);
+  \draw[relation] (session.north |- app.south) -- node[edge label,right=1mm] {Session operations} (session.north);
+  \draw[relation] (runtime.north |- app.south) -- node[edge label,right=1mm] {Generation requests} (runtime.north);
+  \draw[relation] (session) -- (core);
+  \draw[relation] (runtime) -- (session);
+  \draw[relation] (runtime) -- (tools);
+  \draw[access,rounded corners=1.5mm] (5,105) -- (5,145) -| (config.north);
+  \node[edge label,anchor=west] at (7,112) {Configuration};
+  \draw[access] (session) -- node[edge label,right=1mm,pos=.69] {Records} (db);
+  \draw[access] (runtime) -- node[edge label,right=1mm,pos=.6] {Model calls} (models);
+  \draw[access] (tools) -- node[edge label,right=1mm,pos=.6] {Tool calls} (mcp);
+\end{tikzpicture}
+\end{document}

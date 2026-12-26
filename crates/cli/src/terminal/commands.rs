@@ -4,7 +4,7 @@ use rustytavern::session::{GenerationMode, Role};
 
 impl Ui {
     pub(super) fn slash(&mut self, name: &str) -> Result<()> {
-        let app = Application::open(&self.path)?;
+        let app = View::open(&self.path)?;
         let name = match name {
             "/setup" => "/provider",
             "/sessions" => "/chats",
@@ -18,7 +18,7 @@ impl Ui {
                     .preferences
                     .session
                     .as_deref()
-                    .map(|id| app.store.session(id))
+                    .map(|id| app.session(id))
                     .transpose()?;
                 let mut items = vec![
                     (
@@ -30,7 +30,7 @@ impl Ui {
                         Choice::Form(FormKind::WorldbookExport),
                     ),
                 ];
-                for record in app.store.list("worldbook")? {
+                for record in app.list("worldbook")? {
                     let id = record["id"]
                         .as_str()
                         .ok_or_else(|| {
@@ -148,7 +148,7 @@ impl Ui {
                     _ => ("session", "Chats"),
                 };
                 let mut items = Vec::new();
-                for record in app.store.list(kind)? {
+                for record in app.list(kind)? {
                     let id = record["id"].as_str().unwrap_or_default().to_owned();
                     let label = if kind == "card" {
                         record["document"]["data"]["name"]
@@ -274,7 +274,7 @@ impl Ui {
                     ),
                 ];
                 if let Some(id) = &self.preferences.session {
-                    let session = app.store.session(id)?;
+                    let session = app.session(id)?;
                     items.push((
                         format!("Memory of this chat · {}", memory_status(&app, &session)?),
                         Choice::Slash("/memory"),
@@ -299,7 +299,7 @@ impl Ui {
                 self.notice = "A change applies to new chats and to the open chat.".into();
             }
             "/memory" => {
-                let session = app.store.session(&self.active()?)?;
+                let session = app.session(&self.active()?)?;
                 let update = MemoryCommand::Update {
                     session: session.id.clone(),
                     if_due: false,
@@ -372,18 +372,8 @@ impl Ui {
                         ),
                     ),
                 ];
-                let registry = rustytavern::plugin::PluginRegistry::default();
-                let manager = PluginManager::open(
-                    app.store.clone(),
-                    std::sync::Arc::new(tokio::sync::Mutex::new(registry)),
-                    &app.config.plugins,
-                );
-                for installed in manager.list()? {
-                    let id = installed["manifest"]["id"]
-                        .as_str()
-                        .unwrap_or_default()
-                        .to_owned();
-                    items.push(if installed["enabled"] == true {
+                for (id, _) in app.config.plugins.installed()? {
+                    items.push(if app.config.plugins.enabled().contains(&id) {
                         (
                             format!("● {id} · on · select to turn it off"),
                             Choice::Select(Selection::Disable, id.clone()),
@@ -418,6 +408,7 @@ impl Ui {
                         Choice::Command(
                             Command::Session {
                                 command: SessionCommand::Configure {
+                                    keep_prompt: false,
                                     session,
                                     provider: self.preferences.provider.clone(),
                                     model: None,
@@ -450,9 +441,8 @@ impl Ui {
                 self.reply.clear();
             }
             "/messages" => {
-                let session = app.store.session(&self.active()?)?;
+                let session = app.session(&self.active()?)?;
                 let items = app
-                    .store
                     .history(&session.id)?
                     .into_iter()
                     .rev()
@@ -623,9 +613,9 @@ impl Ui {
     }
     /// The method lists the actions for one message of the open chat.
     fn actions(&mut self, id: &str) -> Result<()> {
-        let app = Application::open(&self.path)?;
-        let session = app.store.session(&self.active()?)?;
-        let messages = app.store.messages(&session.id)?;
+        let app = View::open(&self.path)?;
+        let session = app.session(&self.active()?)?;
+        let messages = app.messages(&session.id)?;
         let message = messages
             .iter()
             .find(|m| m.id == id)
@@ -702,9 +692,9 @@ impl Ui {
     }
     /// The method lists the message and its siblings with the same role, oldest first.
     fn alternatives(&mut self, id: &str) -> Result<()> {
-        let app = Application::open(&self.path)?;
+        let app = View::open(&self.path)?;
         let session = self.active()?;
-        let messages = app.store.messages(&session)?;
+        let messages = app.messages(&session)?;
         let message = messages
             .iter()
             .find(|m| m.id == id)
@@ -726,10 +716,8 @@ impl Ui {
     }
     /// The method lists the card greetings. A card with unsupported features starts with the reduced profile.
     fn greetings(&mut self) -> Result<()> {
-        let app = Application::open(&self.path)?;
-        let card = app
-            .store
-            .card(self.preferences.character.as_deref().unwrap_or_default())?;
+        let app = View::open(&self.path)?;
+        let card = app.card(self.preferences.character.as_deref().unwrap_or_default())?;
         let reduced = card.ensure_compatible(false).is_err();
         let data = card.data();
         let first = data["first_mes"].as_str().unwrap_or_default();
@@ -779,15 +767,13 @@ fn interval(messages: usize) -> String {
 }
 
 /// The function describes the memory of a chat in one line.
-fn memory_status(app: &Application, session: &rustytavern::session::Session) -> Result<String> {
-    use rustytavern::runtime::memory::{Memory, visible};
-    let history = visible(app.store.as_ref(), session)?;
-    let memory = Memory::load(app.store.as_ref(), session)?.current(&history);
-    let covered = history.len() - memory.pending(&history).len();
+fn memory_status(app: &View, session: &rustytavern::session::Session) -> Result<String> {
+    let report = app.memory(&session.id)?;
+    let total = report["total"].as_u64().unwrap_or_default();
+    let covered = total.saturating_sub(report["pending"].as_u64().unwrap_or_default());
     Ok(format!(
-        "{} · {covered} of {} messages summarized · {} facts",
+        "{} · {covered} of {total} messages summarized · {} facts",
         interval(session.options.memory_interval()),
-        history.len(),
-        memory.facts.len()
+        report["memory"]["facts"].as_array().map_or(0, Vec::len)
     ))
 }

@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1112" height="724" viewBox="0 0 1112 724" role="img" aria-labelledby="title desc">
+  <title id="title">RustyTavern tools for one chat</title>
+  <desc id="desc">The composer opens the Tools panel. The panel lists skills and MCP servers. A single row in the chat shows which tools Mira used.</desc>
+  <style>
+    text { font: 15px 'Helvetica Neue', Arial, sans-serif; fill: #473930 }
+    .title { font-size: 19px; font-weight: bold }
+    .label { font-weight: bold }
+    .meta { font-size: 14px; fill: #685b51 }
+    .accent { fill: #854d3d; font-weight: bold }
+    .sage { fill: #57684f; font-weight: bold }
+    .body { font: 19px Georgia, serif }
+    .icon { fill: none; stroke: #776358; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
+    .line { stroke: #dfcfc0 }
+  </style>
+  <defs>
+    <path id="go" class="icon" d="M0 0L5 5L0 10"/>
+    <g id="book" class="icon"><path d="M1 2Q7 1 11 4Q15 1 21 2V17Q15 16 11 19Q7 16 1 17ZM11 4V19"/></g>
+    <g id="server" class="icon"><rect x="1" y="1" width="20" height="8" rx="2"/><rect x="1" y="12" width="20" height="8" rx="2"/><path d="M5 5H6M5 16H6"/></g>
+  </defs>
+  <rect width="1112" height="724" fill="#fcf7ef"/>
+  <rect x="704" width="408" height="724" fill="#f6ede2"/>
+  <path class="line" d="M0 76H1112M704 0V724"/>
+  <path class="icon" d="M26 31H45M26 38H45M26 45H45"/>
+  <text x="70" y="33" class="title">The last lantern</text>
+  <text x="70" y="56" class="meta">Mira  ·  You play Rowan</text>
+  <text x="475" y="44">GPT-4.1 mini</text>
+  <use href="#go" transform="translate(586 36) rotate(90)"/>
+  <path class="icon" d="M639 33H644M649 33H657M639 43H648M653 43H657"/>
+  <circle cx="646" cy="33" r="2" class="icon"/><circle cx="651" cy="43" r="2" class="icon"/>
+  <text x="70" y="155" class="sage">Rowan</text><text x="135" y="155" class="meta">You</text>
+  <text x="70" y="192" class="body">“Can you check the harbor log for the name of the boat?”</text>
+  <text x="70" y="264" class="accent">Mira</text>
+  <path d="M70 296L75 301L84 290" stroke="#57684f" stroke-width="2" fill="none"/>
+  <text x="98" y="301" class="meta">Mira used the harbor guide and the records server.</text>
+  <use href="#go" x="433" y="291"/>
+  <text x="70" y="359" class="body">“The log calls her the Morning Star. Look at the date, Rowan.”</text>
+  <text x="70" y="399" style="font: italic 18px Georgia, serif; fill:#766559">Mira holds the page against the light.</text>
+  <text x="70" y="439" class="body">“The keeper signed it yesterday.”</text>
+  <rect x="48" y="564" width="608" height="122" rx="15" fill="#fffaf4" stroke="#c8b3a3"/>
+  <text x="70" y="602" style="font-size:17px">Do you recognize his signature?</text>
+  <rect x="63" y="626" width="98" height="42" rx="9" fill="#e9d5c7"/>
+  <path class="icon" d="M79 641H95M79 647H95M79 653H89"/>
+  <text x="107" y="652" class="accent">Tools</text>
+  <rect x="540" y="626" width="98" height="42" rx="9" fill="#995f4a"/>
+  <text x="560" y="652" class="label" style="fill:#fffaf4">Send</text>
+  <path d="M615 655V639M608 646L615 639L622 646" fill="none" stroke="#fffaf4" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+  <g transform="translate(704 0)">
+    <text x="26" y="33" class="title">Tools</text>
+    <text x="26" y="56" class="meta">The last lantern</text>
+    <path class="icon" d="M366 31L379 44M379 31L366 44"/>
+    <text x="26" y="118" class="label">Tool approval</text>
+    <text x="242" y="118" class="accent">Ask every time</text>
+    <use href="#go" x="372" y="108"/>
+    <path class="line" d="M26 145H382M26 354H382M26 572H382M0 644H408"/>
+    <text x="26" y="188" class="title">Skills</text>
+    <text x="26" y="213" class="meta">Mira can read these instructions when needed.</text>
+    <use href="#book" x="26" y="242"/>
+    <text x="66" y="250" class="label">harbor-guide</text>
+    <text x="66" y="272" class="meta">This guide explains port records.</text>
+    <use href="#go" x="372" y="250"/>
+    <use href="#book" x="26" y="303"/>
+    <text x="66" y="311" class="label">ship-names</text>
+    <text x="66" y="333" class="meta">This list explains old ship names.</text>
+    <use href="#go" x="372" y="311"/>
+    <text x="26" y="397" class="title">MCP servers</text>
+    <text x="26" y="422" class="meta">These servers provide tools for the chat.</text>
+    <use href="#server" x="26" y="451"/>
+    <text x="66" y="459" class="label">records</text>
+    <text x="66" y="481" class="meta">2 tools  ·  HTTP</text>
+    <text x="239" y="471" class="sage">Last test OK</text>
+    <use href="#go" x="372" y="462"/>
+    <use href="#server" x="26" y="512"/>
+    <text x="66" y="520" class="label">notes</text>
+    <text x="66" y="542" class="meta">Local process</text>
+    <text x="313" y="532" class="meta">Off</text>
+    <use href="#go" x="372" y="523"/>
+    <text x="26" y="612" class="label">Web access</text>
+    <text x="278" y="612" class="meta">Web fetch</text>
+    <use href="#go" x="372" y="602"/>
+    <text x="26" y="690" class="accent">Manage skills and servers</text>
+    <use href="#go" x="372" y="680"/>
+  </g>
+</svg>

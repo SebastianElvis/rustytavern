@@ -12,10 +12,13 @@ The crate runs durable character generations with the [Rig](https://crates.io/cr
 - The `phases` module defines the prompt hook phases.
 - The `memory` module keeps the chat summary and the facts, and builds their prompt sections.
 
+The `created` field on `GenerationHandle` identifies the original writer for an idempotency key.
+
 ## Design
 
 The runtime freezes inputs and plugin composition. The runtime saves the request before dispatch.
 The runtime saves drafts before delivery and settles each generation.
+Parallel tool approvals pause the driver deadline once until the last decision.
 Rig sends each request, parses each stream, and runs the tool loop. The runtime keeps tool composition, durable drafts, usage records, leases, and error codes.
 The source module validates URL grants, addresses, redirects, and artifact limits.
 The plugin registry owns grants, dependencies, service bindings, and composition leases.

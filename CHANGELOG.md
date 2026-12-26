@@ -8,11 +8,21 @@ The project uses [Semantic Versioning](https://semver.org/). Before version 1.0.
 
 ### Added
 
+- The `rustytavernd` daemon serves the terminal and browser on one computer.
+- Run `rtcli web` to open the browser. Run `rtcli stop` to stop the daemon.
+- The browser supports character chats, model selection, skills, MCP servers and tool approvals.
+
 - Import JPEG-prefixed CHARX cards and retain their image and assets after an edit.
 - The Apache-2.0 license.
 - Contributor, agent, and security documents.
 - Continuous integration, a dependency policy, and release builds.
 - A version 4 session export schema that describes worldbook archives.
+
+### Changed
+
+- The `rustytavern-cli` client starts the daemon when necessary.
+- Local builds and release archives include the `rtcli` and `rtd` aliases.
+- The `rustytavern` alias supports existing scripts.
 
 ### Security
 

@@ -1,3 +1,4 @@
+use crate::client::View;
 mod commands;
 mod forms;
 mod state;
@@ -22,8 +23,7 @@ use ratatui::{
     widgets::{Paragraph, Widget},
 };
 use rustytavern::{
-    app::PluginManager,
-    config::{Application, default_home},
+    config::default_home,
     runtime::RuntimeEvent,
     session::{Generation, GenerationMode},
 };
@@ -37,7 +37,7 @@ use tokio_util::sync::CancellationToken;
 enum Update {
     Command(Result<Vec<Value>>, After),
     Event(RuntimeEvent),
-    Approver(rustytavern::runtime::policy::Approver),
+    Approver(crate::client::Approver),
     Finished(Box<Result<Generation>>),
 }
 
@@ -162,7 +162,7 @@ pub(super) async fn run(path: Option<PathBuf>) -> Result<()> {
     }
     let path = path.map(Ok).unwrap_or_else(default_home)?;
     let mut ui = Ui::open(path)?;
-    if Application::open(&ui.path)?.config.providers.is_empty() {
+    if View::open(&ui.path)?.config.providers.is_empty() {
         ui.slash("/provider")?;
     }
     let previous = std::panic::take_hook();
@@ -353,15 +353,40 @@ async fn generate(
     cancellation: CancellationToken,
     sender: &mpsc::Sender<Update>,
 ) -> Result<Generation> {
-    let app = Application::open(path)?;
-    let runtime = rustytavern::app::session_runtime(&app, &session).await?;
-    let provider = runtime.provider_config(&session).await?;
-    let mut handle = match mode {
-        GenerationMode::Continue => runtime.continue_reply(&session, provider).await?,
-        GenerationMode::Impersonate => runtime.impersonate(&session, provider).await?,
-        GenerationMode::Reply if retry => runtime.regenerate(&session, provider).await?,
-        GenerationMode::Reply => runtime.start(&session, &message, None, provider).await?,
+    let command = match mode {
+        GenerationMode::Continue => Command::Session {
+            command: SessionCommand::Continue {
+                session,
+                events: true,
+            },
+        },
+        GenerationMode::Impersonate => Command::Session {
+            command: SessionCommand::Impersonate {
+                session,
+                events: true,
+            },
+        },
+        GenerationMode::Reply if retry => Command::Session {
+            command: SessionCommand::Regenerate {
+                session,
+                events: true,
+            },
+        },
+        GenerationMode::Reply => Command::Chat {
+            session,
+            input: MessageInput {
+                message: Some(message),
+                message_file: None,
+            },
+            events: true,
+            idempotency_key: Some(uuid::Uuid::new_v4().to_string()),
+        },
     };
+    let started = batch::execute(&path, command).await?;
+    let mut handle = client::Client::connect(&path)
+        .await?
+        .stream(started["generation_id"].as_str().unwrap_or_default().into())
+        .await?;
     let _ = sender.send(Update::Approver(handle.approver.clone())).await;
     loop {
         tokio::select! {
