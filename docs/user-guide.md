@@ -373,7 +373,7 @@ The [plugins module](../crates/tavern/README.md) lists each plugin ID, grant, an
 The `chat --events` command prints a `tool_call` and a `tool_result` event for each tool call. The terminal shows each tool call as a step.
 A tool in `confirm_tools` waits for approval. The runtime emits a `tool_approval` event with the call name, its arguments, and a `call_id`.
 The terminal asks for the y key. Parallel calls wait together, and the terminal asks about each call in order. `GenerationHandle::approver` lists the calls that wait.
-The `chat` command declines the call unless the global `--approve-tools` option is present. The model receives a declined call as a skipped result. The provider timeout does not count the time that a call waits for approval.
+The `chat` command declines the call unless the global `--approve-tools` option is present. The model receives a declined call as a skipped result. The runtime pauses the deadline from the first approval request to the last decision.
 A call to an unknown tool, or a call with invalid arguments, returns its reason to the model as a skipped result. The model can then call the tool again or reply.
 A repeated truncated reply emits a `draft_reset` event. Its `text` holds the kept draft. The `chat` command starts a new line with the kept draft.
 The larger output cap applies only to the repeated turn and stays within the output limit of the model in the Rig catalog. A repeated turn does not count as a tool step.

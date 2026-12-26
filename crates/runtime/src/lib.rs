@@ -82,13 +82,13 @@ impl RuntimeEvent {
 }
 
 #[derive(Clone)]
-struct EventSink(Arc<Mutex<EventState>>, Arc<policy::Approvals>);
+struct EventSink(Arc<Mutex<EventState>>, Arc<Mutex<policy::Approvals>>);
 struct EventState {
     sender: Option<mpsc::Sender<RuntimeEvent>>,
     missed: usize,
 }
 impl EventSink {
-    fn new(sender: mpsc::Sender<RuntimeEvent>, pending: Arc<policy::Approvals>) -> Self {
+    fn new(sender: mpsc::Sender<RuntimeEvent>, pending: Arc<Mutex<policy::Approvals>>) -> Self {
         Self(
             Arc::new(Mutex::new(EventState {
                 sender: Some(sender),
@@ -735,7 +735,7 @@ impl Runtime {
         config: ProviderConfig,
         cancellation: CancellationToken,
         sender: mpsc::Sender<RuntimeEvent>,
-        pending: Arc<policy::Approvals>,
+        pending: Arc<Mutex<policy::Approvals>>,
     ) -> Result<Generation> {
         let generation = preparation.generation;
         let sink = EventSink::new(sender, pending);
@@ -936,15 +936,19 @@ impl Runtime {
         });
         // The deadline excludes the time that the run waits for user approval.
         loop {
-            let deadline = start + approvals.waited();
+            let deadline = start + approvals.lock().unwrap().waited;
             tokio::select! {
                 result = &mut job => {
                     return result.map_err(Error::context("driver_failure", "The driver worker failed."))?;
                 }
                 _ = tokio::time::sleep_until(deadline) => {
-                    if approvals.waiting() {
+                    let (waiting, waited) = {
+                        let state = approvals.lock().unwrap();
+                        (state.started.is_some(), state.waited)
+                    };
+                    if waiting {
                         tokio::time::sleep(Duration::from_millis(250)).await;
-                    } else if tokio::time::Instant::now() >= start + approvals.waited() {
+                    } else if tokio::time::Instant::now() >= start + waited {
                         return Err(Error::new("driver_timeout", "The driver phase exceeded its deadline."));
                     }
                 }
