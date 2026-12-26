@@ -24,6 +24,11 @@ jobs:
           - { os: macos-latest, target: x86_64-apple-darwin }
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm --prefix web ci
+      - run: npm --prefix web run build
       - run: rustup target add ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
         with:
@@ -34,7 +39,12 @@ jobs:
         run: |
           name="rustytavern-${GITHUB_REF_NAME}-${{ matrix.target }}"
           mkdir "$name"
-          cp "target/${{ matrix.target }}/release/rustytavern" README.md LICENSE "$name/"
+          out="target/${{ matrix.target }}/release"
+          cp "$out/rustytavernd" "$out/rustytavern-cli" README.md LICENSE "$name/"
+          cp -R web/dist "$name/web"
+          ln -s rustytavernd "$name/rtd"
+          ln -s rustytavern-cli "$name/rtcli"
+          ln -s rustytavern-cli "$name/rustytavern"
           tar -czf "$name.tar.gz" "$name"
           shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
       - uses: actions/upload-artifact@v7

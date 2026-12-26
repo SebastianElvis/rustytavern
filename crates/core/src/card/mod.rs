@@ -89,6 +89,20 @@ impl CardDecoder for CcDecoder {
 }
 
 impl Card {
+    /// The method reads the main icon from a card.
+    pub fn portrait(&self) -> Option<std::borrow::Cow<'_, [u8]>> {
+        Some(if self.format == "png" {
+            std::borrow::Cow::Borrowed(&self.original[..])
+        } else {
+            let assets = self.data()["assets"].as_array()?;
+            let icons = || assets.iter().filter(|asset| asset["type"] == "icon");
+            let icon = icons()
+                .find(|asset| asset["name"] == "main")
+                .or_else(|| icons().next())?;
+            std::borrow::Cow::Owned(self.embedded_asset(icon["uri"].as_str()?).ok()?)
+        })
+    }
+
     pub fn import(bytes: &[u8]) -> Result<Self> {
         if bytes.len() > MAX_INPUT_BYTES {
             return Err(Error::new(

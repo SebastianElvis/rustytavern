@@ -1,0 +1,1538 @@
+import { useEffect, useState, useRef, type ReactNode } from "react"
+import {
+  ChevronRight,
+  ChevronLeft,
+  X,
+  BookOpen,
+  Server,
+  Plus,
+  Download,
+  ArrowUp,
+  Settings2,
+} from "lucide-react"
+import {
+  call,
+  download,
+  upload,
+  type Home,
+  type Chat,
+  type Data,
+  type Page,
+  type Request,
+  type Command,
+  type Message,
+} from "./client"
+import { Portrait } from "./App"
+
+export type Screen = { title: string; data: Data }
+type Props = {
+  home: Home
+  screen: Screen
+  chat?: Chat
+  page?: Page
+  draft: string
+  open: (title: string, data?: Data) => void
+  close: (all?: boolean) => void
+  refresh: (id?: string) => Promise<void>
+  command: (cmd: Command, extra?: Partial<Request>, signal?: AbortSignal) => Promise<Data>
+  act: (fn: () => Promise<unknown>) => Promise<void>
+  action: (title: string) => void
+  start: (mode: "regenerate", version?: number) => Promise<void>
+  select: (at: string) => Promise<void>
+  flash: (title: string) => void
+  busy: boolean
+  alert: ReactNode
+  back: boolean
+}
+const example = {
+  spec: "chara_card_v3",
+  spec_version: "3.0",
+  data: {
+    name: "Mira",
+    description: "{{char}} keeps a lighthouse on the coast. She knows every boat in the harbor.",
+    personality: "Mira speaks softly. She asks pointed questions.",
+    scenario: "{{user}} visits the harbor at night.",
+    first_mes:
+      "*Mira shields the match from the wind.*\n\n“The lighthouse keeper left his post three winters ago. Who lights the lamp every night?”",
+    alternate_greetings: ["“Did you see the boat at the foot of the tower?”"],
+    mes_example: "",
+    creator_notes: "",
+    system_prompt: "",
+    post_history_instructions: "",
+    tags: [],
+    creator: "RustyTavern",
+    character_version: "1",
+    extensions: {},
+  },
+}
+const pretty = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v, null, 2))
+const json = (v: unknown) => JSON.stringify(v ?? {}, null, 2)
+const lines = (v: string) =>
+  v
+    .split("\n")
+    .map((x) => x.trim())
+    .filter(Boolean)
+
+export function Panel(p: Props) {
+  const {
+    home: h,
+    chat: c,
+    screen: { title, data },
+    open,
+    close,
+    act,
+    command,
+    refresh,
+    busy,
+    flash,
+  } = p
+  const session = c?.id ?? "",
+    providers = h.config.providers ?? {},
+    names = Object.keys(providers)
+  const [form, setForm] = useState<Data>({}),
+    [more, setMore] = useState<Data>(),
+    [result, setResult] = useState<unknown>()
+  const [filter, setFilter] = useState(""),
+    [file, setFile] = useState<File>(),
+    [preview, setPreview] = useState<Data>()
+  const root = useRef<HTMLElement>(null),
+    abort = useRef<AbortController | null>(null)
+  const provider =
+    form.provider ??
+    data.provider ??
+    (title === "Model" ? c?.provider : undefined) ??
+    h.config.default_provider ??
+    names[0]
+  const profile = providers[provider] ?? {}
+  const card =
+    h.cards.find(
+      (v) =>
+        v.id ===
+        (form.character ?? data.character ?? (title === "Identity" ? c?.character_id : undefined)),
+    ) ?? h.cards[0]
+  const persona = form.persona ?? data.persona ?? c?.persona_id ?? h.personas[0]?.id
+  const [books, setBooks] = useState<string[]>(c?.worldbook_ids ?? [])
+  const scope =
+    title === "Manage tools" || title === "Agent defaults" || data.global || !session
+      ? undefined
+      : session
+  const model =
+    form.model ?? (title === "Model" && provider === c?.provider ? c?.model : profile.model) ?? ""
+  const message: Message = data.message
+  const at = message?.id
+  const set = (k: string, v: unknown) => setForm((prev) => ({ ...prev, [k]: v }))
+  const matches = (text: string) => text.toLowerCase().includes(filter.toLowerCase())
+  const search = (
+    <input
+      type="search"
+      placeholder="Search"
+      aria-label="Search"
+      value={filter}
+      onChange={(e) => setFilter(e.target.value)}
+    />
+  )
+  useEffect(() => {
+    if (result !== undefined)
+      root.current?.querySelector(".result")?.scrollIntoView({ block: "nearest" })
+  }, [result])
+  useEffect(() => {
+    root.current?.focus()
+    if (["Tools", "Manage tools", "Agent defaults", "Tool approval"].includes(title))
+      act(async () => setMore(await call("tools", { op: "list", session: scope })))
+    if (title === "Memory")
+      act(async () => setMore(await command({ op: "memory", command: { op: "show", session } })))
+    if (title === "Overrides")
+      act(async () => setMore(await command({ op: "session", command: { op: "settings", session } })))
+    return () => abort.current?.abort()
+  }, [])
+  function button(label: string, fn: () => Promise<unknown> | void, style = "line", icon?: ReactNode) {
+    return (
+      <button key={label} className={style} disabled={busy} onClick={() => act(async () => fn())}>
+        {icon}
+        {label}
+        {style === "line" && <ChevronRight />}
+      </button>
+    )
+  }
+  function nav(label: string, info?: string, to = label, values: Data = {}, icon?: ReactNode) {
+    return (
+      <button key={label} className="line" onClick={() => open(to, values)}>
+        {icon}
+        <span>
+          {label}
+          {info && <small>{info}</small>}
+        </span>
+        <ChevronRight />
+      </button>
+    )
+  }
+  function menu(items: string[]) {
+    return items.filter(matches).map((label) => nav(label))
+  }
+  function field(k: string, label: string, initial: unknown = "", type = "text", list?: string) {
+    const value = form[k] ?? initial ?? ""
+    return (
+      <label key={k}>
+        {label}
+        {type === "area" ? (
+          <textarea rows={4} value={String(value)} onChange={(e) => set(k, e.target.value)} />
+        ) : (
+          <input
+            type={type}
+            list={list}
+            value={String(value)}
+            autoComplete={type === "password" ? "new-password" : "off"}
+            onChange={(e) => set(k, e.target.value)}
+          />
+        )}
+      </label>
+    )
+  }
+  function toggle(key: string, label: string, initial = false) {
+    return (
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={form[key] ?? initial}
+          onChange={(e) => set(key, e.target.checked)}
+        />
+        {label}
+      </label>
+    )
+  }
+  function pick(
+    k: string,
+    label: string,
+    items: string[],
+    value: string,
+    render?: (key: string) => string,
+  ) {
+    return (
+      <label>
+        {label}
+        <select
+          value={value}
+          onChange={(e) => {
+            const v = e.target.value
+            set(k, v)
+            if (k === "character") set("greeting", "0")
+            if (k === "provider") {
+              set("model", providers[v].model)
+              set("catalog", undefined)
+              setMore(undefined)
+            }
+          }}
+        >
+          {items.map((item) => (
+            <option key={item} value={item}>
+              {render?.(item) ?? item}
+            </option>
+          ))}
+        </select>
+      </label>
+    )
+  }
+  const catalog =
+    form.catalog ??
+    (profile.kind === "custom"
+      ? profile.endpoint?.replace(/\/(chat\/completions|chat)\/?$/, "").replace(/\/$/, "") + "/models"
+      : "")
+  const providerField = pick("provider", "Provider", names, provider)
+  const modelField = (
+    <>
+      {field("model", "Model", model, "text", "models")}
+      <datalist id="models">
+        {more?.models?.map((m: Data) => (
+          <option key={m.id} value={m.id} />
+        ))}
+      </datalist>
+      {profile.kind === "custom" && field("catalog", "Catalog address", catalog)}
+      {button(
+        "Discover models",
+        async () =>
+          setMore(
+            await command({
+              op: "model",
+              command: {
+                op: "discover",
+                provider,
+                endpoint: catalog || null,
+                input: form.input || null,
+                output: form.output || null,
+                parameter: form.parameter || null,
+              },
+            }),
+          ),
+        "outline",
+      )}
+      {more?.models && (
+        <>
+          <p>
+            {more.models.length} {more.models.length === 1 ? "advertised model" : "advertised models"}
+          </p>
+          <div className="models">
+            {more.models
+              .filter((m: Data) => m.id.toLowerCase().includes((filter || "").toLowerCase()))
+              .map((m: Data) => (
+                <button
+                  key={m.id}
+                  onClick={() => {
+                    set("model", m.id)
+                    setResult(m.advertised)
+                  }}
+                >
+                  {m.id}
+                </button>
+              ))}
+          </div>
+          {search}
+        </>
+      )}
+      <details>
+        <summary>Discovery filters</summary>
+        {profile.kind !== "custom" && field("catalog", "Catalog address", catalog)}
+        {field("input", "Input type")}
+        {field("output", "Output type")}
+        {field("parameter", "Parameter")}
+      </details>
+    </>
+  )
+  async function done(text = "The app saved your changes.", id?: string) {
+    await refresh(id)
+    close(true)
+    flash(text)
+  }
+  async function save(values: Data) {
+    const r = await call("settings", { tag: h.tag, ...values })
+    if (r.approval) {
+      setResult(
+        "Review this request in the local terminal within five minutes. Use the same home as the daemon.\n\nrtcli authorize " +
+          r.approval,
+      )
+      return
+    }
+    await done()
+  }
+  async function inspect(cmd: Command) {
+    setResult(await command(cmd))
+  }
+  async function change(cmd: Command) {
+    await command(cmd)
+    await done()
+  }
+  function inspectBtn(label: string, cmd: Command) {
+    return button(label, () => inspect(cmd))
+  }
+  function fileInput(accept: string) {
+    return (
+      <label>
+        File
+        <input
+          type="file"
+          accept={accept}
+          onChange={(e) => {
+            setFile(e.target.files?.[0])
+            setPreview(undefined)
+          }}
+        />
+      </label>
+    )
+  }
+  function selected() {
+    if (!file) throw Error("Select a file first.")
+    return file
+  }
+  const limits = title === "Model" ? c?.options : h.config.prompt
+  const contextLimit = Math.min(profile.context_limit, limits?.context_limit ?? Infinity),
+    outputLimit = Math.min(profile.output_limit, limits?.output_limit ?? Infinity)
+  const modelConfig = () => ({
+    provider,
+    model,
+    keep_prompt: title === "Model",
+    context_limit: Number(form.context_limit || contextLimit),
+    output_limit: Number(form.output_limit || outputLimit),
+  })
+  const startNext = async (character: string) => {
+    await refresh()
+    if (!names.length) open("Connect provider")
+    else if (!h.personas.length) open("Create persona", { character })
+    else open("New chat", { character })
+  }
+  async function override(reset: boolean) {
+    const key = form.key ?? "plugins.enabled",
+      value = form.value ?? "[]"
+    if (key !== "plugins.enabled" && key !== "plugins.agent" && !key.startsWith("plugins.agent.")) {
+      return save({
+        authorize: {
+          kind: "override",
+          session,
+          key,
+          value: reset ? undefined : value,
+          title: c?.title,
+          version: c?.version,
+        },
+      })
+    }
+    await change({
+      op: "session",
+      command: reset ? { op: "unset", session, key } : { op: "set", session, key, value },
+    })
+  }
+  const plugin = data.plugin
+  function content(): ReactNode {
+    switch (title) {
+      case "Settings":
+        return (
+          <>
+            {search}
+            {menu([
+              "Providers",
+              "Prompt and memory",
+              "Agent defaults",
+              "Manage tools",
+              "Plugins",
+              "Appearance",
+              "Configuration",
+              "Help",
+            ])}
+          </>
+        )
+      case "Help":
+        return (
+          <>
+            <p>
+              Enter sends a message. Shift+Enter adds a line. Type / to find an action. Escape closes
+              this panel.
+            </p>
+            <p>
+              The daemon saves chats and settings on this computer. The selected provider receives your
+              prompt.
+            </p>
+          </>
+        )
+      case "Chat actions":
+        return (
+          <>
+            {[
+              "Continue",
+              "Write as me",
+              "Regenerate",
+              "Memory",
+              "Inspect prompt",
+              "Export",
+              "Rename",
+              "Delete chat",
+            ].map((v) => (
+              <button className="line" key={v} onClick={() => p.action(v)}>
+                {v}
+                <ChevronRight />
+              </button>
+            ))}
+            {button("Recover interrupted work", () =>
+              change({ op: "session", command: { op: "recover", session } }),
+            )}
+          </>
+        )
+      case "Chat settings":
+        return (
+          <>
+            <p>
+              {c?.title ?? card?.name} · Revision {c?.revision ?? "—"}
+            </p>
+            {nav("Model", c?.model)}
+            {menu([
+              "Identity",
+              "Worldbooks",
+              "Memory",
+              "Tools",
+              "Overrides",
+              "Inspect prompt",
+              "Apply defaults",
+              "Export",
+            ])}
+            {inspectBtn("Inspect chat revisions", { op: "session", command: { op: "show", session } })}
+          </>
+        )
+      case "Connect provider":
+      case "Provider options": {
+        const old = providers[data.provider] ?? {},
+          kind = form.kind ?? old.kind ?? "openai"
+        const models: Record<string, string> = {
+          openai: "gpt-4.1-mini",
+          anthropic: "claude-sonnet-4-5",
+          gemini: "gemini-2.5-flash",
+          openrouter: "openai/gpt-4.1-mini",
+          custom: "",
+        }
+        const name = form.name ?? data.provider ?? kind
+        return (
+          <>
+            {pick("kind", "Provider type", Object.keys(models), kind)}
+            {field("name", "Profile name", name)}
+            {field("endpoint", kind === "custom" ? "Endpoint" : "Endpoint (optional)", old.endpoint)}
+            {field(
+              "api_key",
+              old.configured ? "Replace key (blank keeps the current key)" : "API key",
+              "",
+              "password",
+            )}
+            {field("model", "Default model", old.model ?? models[kind])}
+            <details>
+              <summary>Limits and generation options</summary>
+              {field("context_limit", "Context limit", old.context_limit ?? 131072, "number")}
+              {field("output_limit", "Output limit", old.output_limit ?? 8192, "number")}
+              {field(
+                "parameters",
+                "Sampling, reasoning and cache (JSON)",
+                json(old.parameters),
+                "area",
+              )}
+              {field(
+                "routing",
+                "OpenRouter routing (JSON)",
+                old.routing ? json(old.routing) : "",
+                "area",
+              )}
+              {toggle("merge", "Merge system messages", old.merge_system_messages)}
+            </details>
+            {button(
+              "Save provider",
+              async () => {
+                const endpoint = form.endpoint ?? old.endpoint
+                if (!name.trim() || !(form.model ?? old.model ?? models[kind]).trim())
+                  throw Error("Enter a profile name and model.")
+                if (kind === "custom" && !endpoint)
+                  throw Error("Enter an endpoint for the local model.")
+                await command({
+                  op: "config",
+                  command: {
+                    op: "provider",
+                    name,
+                    model: form.model ?? old.model ?? models[kind],
+                    kind,
+                    endpoint: endpoint || null,
+                    api_key: form.api_key || null,
+                    context_limit: Number(form.context_limit ?? old.context_limit ?? 131072),
+                    output_limit: Number(form.output_limit ?? old.output_limit ?? 8192),
+                    parameters: form.parameters ?? json(old.parameters),
+                    routing:
+                      form.routing === undefined
+                        ? old.routing
+                          ? json(old.routing)
+                          : null
+                        : form.routing || null,
+                    merge_system_messages: form.merge ?? old.merge_system_messages,
+                  },
+                })
+                await refresh()
+                if (!h.cards.length) open("Characters")
+                else if (!h.personas.length) open("Create persona")
+                else if (!c && !h.sessions.length) open("New chat")
+                else {
+                  close(true)
+                  flash("The app saved the provider.")
+                }
+              },
+              "primary",
+            )}
+          </>
+        )
+      }
+      case "Providers":
+        return (
+          <>
+            {nav("Connect provider", undefined, "Connect provider", {}, <Plus />)}
+            {names.map((n) => nav(n, providers[n].model, "Provider options", { provider: n }))}
+            {names.length > 0 && (
+              <>
+                {nav("Default model", h.config.default_provider)}
+                {inspectBtn("Adapter capabilities", { op: "config", command: { op: "capabilities" } })}
+              </>
+            )}
+          </>
+        )
+      case "Default model":
+      case "Model":
+      case "Apply defaults": {
+        if (!names.length) return nav("Connect provider")
+        const global = title === "Default model"
+        return (
+          <>
+            <p>
+              {global ? "New chats use these defaults." : "This change affects only the open chat."}
+            </p>
+            {providerField}
+            {modelField}
+            {!global && (
+              <>
+                <details>
+                  <summary>Token limits</summary>
+                  {field("context_limit", "Context limit", contextLimit, "number")}
+                  {field("output_limit", "Output limit", outputLimit, "number")}
+                </details>
+                <h3>Change for the next reply</h3>
+                <p>
+                  {c?.model} → <strong>{model}</strong>
+                </p>
+                <p>
+                  The chat keeps earlier replies. The server applies the current plugins.{" "}
+                  {title === "Model"
+                    ? "The chat keeps its prompt settings."
+                    : "The chat adopts the prompt defaults."}
+                </p>
+                <details>
+                  <summary>Compare prompt settings</summary>
+                  <pre>{pretty({ current: c?.options, defaults: h.config.prompt })}</pre>
+                </details>
+              </>
+            )}
+            {button(
+              global ? "Save defaults" : "Apply to this chat",
+              async () => {
+                if (global) {
+                  await command({ op: "model", command: { op: "select", provider, model } })
+                  const fresh = await call<Home>("bootstrap")
+                  await call("settings", { tag: fresh.tag, default_provider: provider })
+                } else
+                  await command({
+                    op: "session",
+                    command: { op: "configure", session, ...modelConfig() },
+                  })
+                await done()
+              },
+              "primary",
+            )}
+          </>
+        )
+      }
+      case "Characters":
+        return (
+          <>
+            {nav(
+              "Import character",
+              "PNG, JSON, CHARX or web address",
+              "Import character",
+              {},
+              <Plus />,
+            )}
+            {!h.cards.length &&
+              button(
+                "Try Mira, the lighthouse keeper",
+                async () => {
+                  const r = await command(
+                    { op: "card", command: { op: "import" } },
+                    { upload: await upload(new Blob([json(example)])) },
+                  )
+                  await startNext(r.id)
+                },
+                "outline",
+              )}
+            {search}
+            {h.cards
+              .filter((v) => matches(v.name))
+              .map((v) =>
+                nav(
+                  v.name,
+                  v.description?.slice(0, 85),
+                  "Character",
+                  { character: v.id },
+                  <Portrait name={v.name} card={v} />,
+                ),
+              )}
+          </>
+        )
+      case "Import character": {
+        const remote = !!form.url
+        const source = form.source ?? "chub"
+        return (
+          <>
+            {fileInput(".json,.png,.charx,.jpg,.jpeg")}
+            <h3>Or use a card source</h3>
+            {pick("source", "Source", ["chub", "risurealm"], source)}
+            {field("url", "Card address")}
+            {button(
+              "Preview",
+              async () => {
+                if (remote) {
+                  const r = await command({
+                    op: "card",
+                    command: { op: "fetch", url: form.url, source, preview: true },
+                  })
+                  setPreview({ ...r.document.data, url: form.url, source })
+                } else {
+                  const bytes = await upload(selected())
+                  setPreview({ ...(await call("tools", { op: "preview", upload: bytes })), bytes })
+                }
+              },
+              "outline",
+            )}
+            {preview && (
+              <>
+                <h3>{preview.name}</h3>
+                <p>{preview.description}</p>
+                {preview.reduced && <p>This card needs reduced compatibility.</p>}
+                {button(
+                  "Import character",
+                  async () => {
+                    const r = preview.bytes
+                      ? await command(
+                          { op: "card", command: { op: "import" } },
+                          { upload: preview.bytes },
+                        )
+                      : await command({
+                          op: "card",
+                          command: { op: "fetch", url: preview.url, source: preview.source },
+                        })
+                    await startNext(r.id)
+                  },
+                  "primary",
+                )}
+              </>
+            )}
+          </>
+        )
+      }
+      case "Character":
+        return (
+          card && (
+            <>
+              <Portrait name={card.name} card={card} />
+              <h3>{card.name}</h3>
+              <p>{card.description}</p>
+              {button("New chat", () => startNext(card.id), "primary")}
+              {inspectBtn("Inspect card", {
+                op: "card",
+                command: { op: "inspect", character: card.id },
+              })}
+              {toggle("normalized", "Export normalized JSON")}
+              {field("patch", "Optional JSON merge patch", "", "area")}
+              {button(
+                "Export card",
+                async () =>
+                  download(
+                    await command(
+                      {
+                        op: "card",
+                        command: { op: "export", character: card.id, normalized: form.normalized },
+                      },
+                      { upload: form.patch ? await upload(new Blob([form.patch])) : undefined },
+                    ),
+                    card.name + (form.normalized ? ".json" : "." + card.format.toLowerCase()),
+                  ),
+                "outline",
+                <Download />,
+              )}
+              <details>
+                <summary>Embedded asset</summary>
+                {field("uri", "Asset URI")}
+                {button("Download asset", async () =>
+                  download(
+                    await command({
+                      op: "card",
+                      command: { op: "asset", character: card.id, uri: form.uri },
+                    }),
+                    "asset",
+                  ),
+                )}
+              </details>
+            </>
+          )
+        )
+      case "Library":
+        return (
+          <>
+            {nav("Create persona")}
+            {h.personas.map((v) => nav(v.name, v.description, "Persona", { persona: v.id }))}
+            {nav("Worldbook library", h.books.length + " books")}
+          </>
+        )
+      case "Persona":
+        return (
+          <>
+            <p>{h.personas.find((v) => v.id === data.persona)?.description}</p>
+            {button(
+              "Export persona",
+              async () =>
+                download(
+                  await command({ op: "persona", command: { op: "export", persona: data.persona } }),
+                  "persona.json",
+                ),
+              "outline",
+            )}
+            {inspectBtn("Inspect persona", {
+              op: "persona",
+              command: { op: "show", persona: data.persona },
+            })}
+          </>
+        )
+      case "Create persona":
+        return (
+          <>
+            {field("name", "Your name")}
+            {field("description", "Description", "", "area")}
+            {button(
+              "Create persona",
+              async () => {
+                const r = await command({
+                  op: "persona",
+                  command: { op: "create", name: form.name, description: form.description },
+                })
+                await refresh()
+                if (names.length && card) open("New chat", { character: card.id, persona: r.id })
+                else close(true)
+              },
+              "primary",
+            )}
+          </>
+        )
+      case "New chat":
+      case "Identity": {
+        if (!h.cards.length) return nav("Characters")
+        if (!h.personas.length) return nav("Create persona")
+        if (!names.length) return nav("Connect provider")
+        const greetings = [card.first_mes, ...(card.alternates ?? [])]
+        const greeting = Number(form.greeting ?? 0)
+        return (
+          <>
+            {pick(
+              "character",
+              "Character",
+              h.cards.map((v) => v.id),
+              card.id,
+              (key) => h.cards.find((v) => v.id === key)!.name,
+            )}
+            {pick(
+              "persona",
+              "You play",
+              h.personas.map((v) => v.id),
+              persona,
+              (key) => h.personas.find((v) => v.id === key)!.name,
+            )}
+            {title === "New chat" && (
+              <>
+                {providerField}
+                {field("model", "Model", model)}
+                <div className="row">
+                  <h3>
+                    Greeting {greeting + 1} of {greetings.length}
+                  </h3>
+                  <div>
+                    <button
+                      className="icon"
+                      aria-label="Previous greeting"
+                      disabled={!greeting}
+                      onClick={() => set("greeting", greeting - 1)}
+                    >
+                      <ChevronLeft />
+                    </button>
+                    <button
+                      className="icon"
+                      aria-label="Next greeting"
+                      disabled={greeting >= greetings.length - 1}
+                      onClick={() => set("greeting", greeting + 1)}
+                    >
+                      <ChevronRight />
+                    </button>
+                  </div>
+                </div>
+                <blockquote>{greetings[greeting] || "This character has no greeting."}</blockquote>
+              </>
+            )}
+            {!!card.diagnostics?.length && <pre>{pretty(card.diagnostics)}</pre>}
+            {toggle("reduced", "Allow reduced compatibility")}
+            {button(
+              title === "New chat" ? "Start chat" : "Apply to this chat",
+              async () => {
+                const fields = { character: card.id, persona, accept_reduced: !!form.reduced }
+                const r = await command({
+                  op: "session",
+                  command:
+                    title === "New chat"
+                      ? { op: "new", ...fields, provider, model, greeting }
+                      : { op: "rebind", ...fields, session },
+                })
+                await done(
+                  title === "New chat" ? "The chat is ready." : "The chat uses the new identity.",
+                  r.id,
+                )
+              },
+              "primary",
+            )}
+          </>
+        )
+      }
+      case "Worldbook library":
+      case "Worldbooks":
+        return (
+          <>
+            {fileInput(".json")}
+            {button(
+              "Import worldbook",
+              async () => {
+                await command(
+                  { op: "worldbook", command: { op: "import" } },
+                  { upload: await upload(selected()) },
+                )
+                await refresh()
+                flash("The app imported the worldbook.")
+              },
+              "outline",
+            )}
+            {h.books
+              .slice()
+              .sort((a, b) => (books.indexOf(a.id) + 1 || 999) - (books.indexOf(b.id) + 1 || 999))
+              .map((b) => (
+                <div className="row" key={b.id}>
+                  {title === "Worldbooks" && (
+                    <input
+                      aria-label={"Use " + b.name}
+                      type="checkbox"
+                      checked={books.includes(b.id)}
+                      onChange={(e) =>
+                        setBooks(e.target.checked ? [...books, b.id] : books.filter((x) => x !== b.id))
+                      }
+                    />
+                  )}
+                  {inspectBtn(b.name ?? b.id, {
+                    op: "worldbook",
+                    command: { op: "inspect", worldbook: b.id },
+                  })}
+                  {books.indexOf(b.id) > 0 && (
+                    <button
+                      className="icon"
+                      aria-label="Move up"
+                      onClick={() => {
+                        const list = books.slice(),
+                          i = list.indexOf(b.id)
+                        list.splice(i, 1)
+                        list.splice(i - 1, 0, b.id)
+                        setBooks(list)
+                      }}
+                    >
+                      <ArrowUp />
+                    </button>
+                  )}
+                  <button
+                    className="icon"
+                    aria-label="Export worldbook"
+                    onClick={() =>
+                      act(async () =>
+                        download(
+                          await command({
+                            op: "worldbook",
+                            command: { op: "export", worldbook: b.id },
+                          }),
+                          "worldbook.json",
+                        ),
+                      )
+                    }
+                  >
+                    <Download />
+                  </button>
+                </div>
+              ))}
+            {title === "Worldbooks" &&
+              button(
+                "Apply to this chat",
+                () => change({ op: "worldbook", command: { op: "bind", session, books } }),
+                "primary",
+              )}
+          </>
+        )
+      case "Message":
+        return (
+          <>
+            {field("text", "Message", message.text, "area")}
+            {button(
+              "Save as an alternative",
+              () =>
+                change({
+                  op: "session",
+                  command: { op: "edit", session, at, input: { message: form.text ?? message.text } },
+                }),
+              "primary",
+            )}
+            {button("Copy", async () => {
+              await navigator.clipboard.writeText(message.text)
+              flash("The clipboard contains the message.")
+            })}
+            {message.alternatives.map((a: string, i: number) =>
+              button("Alternative " + (i + 1) + (a === at ? " · Current" : ""), async () => {
+                await p.select(a)
+                close(true)
+              }),
+            )}
+            {message.role === "assistant" &&
+              message.parent_id &&
+              button("Regenerate this reply", async () => {
+                if (at === c?.head) return p.start("regenerate")
+                const target = await command({
+                  op: "session",
+                  command: { op: "branch", session, at: message.parent_id },
+                })
+                await p.start("regenerate", target.version)
+              })}
+            {button("Rewind to here", async () => {
+              if (
+                confirm("Later messages will leave this branch. The app keeps them as alternatives.")
+              ) {
+                await p.select(at)
+                close(true)
+              }
+            })}
+            {button("Branch into a new chat", async () => {
+              const r = await command({ op: "session", command: { op: "fork", session, at } })
+              await done("The app created a branch.", r.id)
+            })}
+            {button(c?.hidden.includes(at) ? "Show in prompt" : "Hide from prompt", () =>
+              change({
+                op: "session",
+                command: { op: "hide", session, at, show: c?.hidden.includes(at) },
+              }),
+            )}
+          </>
+        )
+      case "Rename":
+        return (
+          <>
+            {field("title", "Chat title", c?.title)}
+            {button(
+              "Rename",
+              () =>
+                change({
+                  op: "session",
+                  command: { op: "rename", session, title: form.title ?? c?.title ?? "" },
+                }),
+              "primary",
+            )}
+          </>
+        )
+      case "Delete chat":
+        return (
+          <>
+            <p>
+              The app will delete “{c?.title || h.cards.find((x) => x.id === c?.character_id)?.name}”
+              and every branch in this chat.
+            </p>
+            {nav("Export")}
+            {button(
+              "Delete permanently",
+              async () => {
+                await command({ op: "session", command: { op: "delete", session } })
+                await done(
+                  "The app deleted the chat.",
+                  h.sessions.find((x) => x.id !== session)?.id ?? "",
+                )
+              },
+              "danger",
+            )}
+          </>
+        )
+      case "Export":
+        return (
+          <>
+            <p>The export includes all branches. It omits memory and session settings.</p>
+            {toggle("traces", "Include prompt traces")}
+            {button(
+              "Export chat",
+              async () =>
+                download(
+                  await command({
+                    op: "session",
+                    command: { op: "export", session, include_traces: form.traces },
+                  }),
+                  "chat.json",
+                ),
+              "primary",
+              <Download />,
+            )}
+          </>
+        )
+      case "Inspect prompt":
+        return (
+          <>
+            {field("text", "Message", p.draft, "area")}
+            {toggle("request", "Show the full request")}
+            {inspectBtn("Inspect prompt", {
+              op: "prompt",
+              command: {
+                op: "inspect",
+                session,
+                input: { message: form.text ?? p.draft },
+                request: form.request,
+              },
+            })}
+            {field("generation", "Generation ID", p.page?.last?.id)}
+            {inspectBtn("Replay offline", {
+              op: "prompt",
+              command: { op: "replay", generation: form.generation ?? p.page?.last?.id },
+            })}
+          </>
+        )
+      case "Memory":
+        return (
+          more && (
+            <>
+              <p>
+                The summary covers {more.total - more.pending} of {more.total} messages.
+              </p>
+              {field("summary", "Summary of this branch", more.memory.summary, "area")}
+              {field("facts", "Shared facts · One per line", more.memory.facts.join("\n"), "area")}
+              <small>Chats with this character and persona share these facts.</small>
+              {button(
+                "Save memory",
+                () =>
+                  change({
+                    op: "memory",
+                    command: { op: "edit", session, summary: form.summary, facts: form.facts },
+                  }),
+                "primary",
+              )}
+              {toggle("due", "Only update when due")}
+              {button("Update with the model", async () => {
+                abort.current = new AbortController()
+                await command(
+                  { op: "memory", command: { op: "update", session, if_due: form.due } },
+                  {},
+                  abort.current.signal,
+                )
+                await done()
+              })}
+              {busy && <button onClick={() => abort.current?.abort()}>Cancel update</button>}
+            </>
+          )
+        )
+      case "Prompt and memory": {
+        const prompt = h.config.prompt,
+          fields = [
+            "history_limit",
+            "memory_interval",
+            "context_limit",
+            "output_limit",
+            "protocol_margin",
+            "lore_budget",
+            "example_budget",
+            "note_depth",
+          ]
+        const labels = [
+          "History limit",
+          "Memory interval",
+          "Context limit",
+          "Output limit",
+          "Protocol margin",
+          "Lore budget",
+          "Example budget",
+          "Note depth",
+        ]
+        const textKeys = ["main_instruction", "post_history_instruction", "note", "prefill"]
+        const roles = ["note_role", "post_history_role"]
+        return (
+          <>
+            {search}
+            {fields.map(
+              (k, i) =>
+                matches(k + " " + labels[i]) &&
+                field(k, labels[i], prompt[k] ?? (i === 1 ? 20 : i === 7 ? "" : 0), "number"),
+            )}
+            {textKeys.map(
+              (k, i) =>
+                matches(k.replaceAll("_", " ")) &&
+                field(
+                  k,
+                  ["Main instruction", "Post history instruction", "Author’s note", "Prefill"][i],
+                  prompt[k],
+                  "area",
+                ),
+            )}
+            {roles.map((k) =>
+              pick(
+                k,
+                k.replaceAll("_", " "),
+                ["system", "user", "assistant"],
+                form[k] ?? prompt[k] ?? "system",
+              ),
+            )}
+            {field("blocks", "Ordered prompt blocks (JSON)", pretty(prompt.blocks ?? []), "area")}
+            {button(
+              "Save defaults",
+              async () => {
+                const updated = { ...prompt, ...form }
+                fields.forEach((k) => {
+                  if (updated[k] !== undefined)
+                    updated[k] = updated[k] === "" ? null : Number(updated[k])
+                })
+                if (form.blocks !== undefined) updated.blocks = JSON.parse(form.blocks)
+                await save({ prompt: updated })
+              },
+              "primary",
+            )}
+            <h3>SillyTavern preset</h3>
+            {fileInput(".json")}
+            {button("Import preset", async () => {
+              const f = selected()
+              if (!confirm("Replace the prompt defaults with " + f.name + "?")) return
+              await command({ op: "config", command: { op: "preset" } }, { upload: await upload(f) })
+              await done()
+            })}
+          </>
+        )
+      }
+      case "Tools":
+      case "Manage tools": {
+        if (!more) return <p>The app is loading the tool list.</p>
+        const rule = more.agent.confirm_tools,
+          manage = title === "Manage tools"
+        return (
+          <>
+            {nav(
+              "Tool approval",
+              rule.includes("*")
+                ? "Ask every time"
+                : rule.length
+                  ? "Ask for selected tools"
+                  : "No prompts",
+              scope ? "Tool approval" : "Agent defaults",
+            )}
+            {more.skills.length + more.servers.length > 6 && search}
+            <h3>Skills</h3>
+            <p>The model can read these instructions when needed.</p>
+            {more.skills
+              .filter((v: Data) => matches(v.name))
+              .map((v: Data) =>
+                nav(v.name, v.description, "Skill", { ...v, global: manage }, <BookOpen />),
+              )}
+            {!more.skills.length && <small>The app found no skills.</small>}
+            {manage && (
+              <>
+                {more.folders.map((f: string, i: number) => (
+                  <p key={i}>
+                    {i + 1}. {f}
+                  </p>
+                ))}
+                {nav("Manage skill folders")}
+              </>
+            )}
+            <h3>MCP servers</h3>
+            <p>These servers provide tools for the chat.</p>
+            {more.servers
+              .filter((v: Data) => matches(v.name))
+              .map((v: Data) =>
+                nav(
+                  v.name,
+                  v.transport +
+                    " · " +
+                    (v.disabled ? "Off" : (sessionStorage.getItem("test:" + v.name) ?? "Untested")),
+                  "MCP server",
+                  { ...v, global: manage },
+                  <Server />,
+                ),
+              )}
+            {!more.servers.length && <small>You have no MCP servers.</small>}
+            {manage && nav("Add MCP server")}
+            <h3>Web access</h3>
+            <p>The web_fetch tool reads public HTTPS pages. Native search depends on the provider.</p>
+            {!manage &&
+              nav("Manage skills and servers", "App settings", "Manage tools", {}, <Settings2 />)}
+            {button("Refresh tools", async () =>
+              setMore(await call("tools", { op: "list", session: scope })),
+            )}
+          </>
+        )
+      }
+      case "Skill":
+        return (
+          <>
+            <h3>{data.name}</h3>
+            <p>{data.description}</p>
+            <small>Folder · {data.folder}</small>
+            {button("Review instructions", async () =>
+              setResult((await call("tools", { op: "skill", session: scope, name: data.name })).text),
+            )}
+          </>
+        )
+      case "MCP server":
+        return (
+          <>
+            <h3>{data.name}</h3>
+            <p>
+              {data.transport} · {data.disabled ? "Off" : "On"}
+            </p>
+            <p>
+              A test connects to the server and lists its tools. A local test starts the configured
+              process.
+            </p>
+            {button(
+              "Test connection",
+              async () => {
+                const key = "test:" + data.name
+                try {
+                  const list = await call<Data[]>("tools", {
+                    op: "test",
+                    session: scope,
+                    name: data.name,
+                  })
+                  sessionStorage.setItem(
+                    key,
+                    list.length + " tools · Last test OK · " + new Date().toLocaleTimeString(),
+                  )
+                  setResult(list)
+                } catch (e) {
+                  sessionStorage.setItem(key, "Test failed")
+                  throw e
+                }
+              },
+              "outline",
+            )}
+            <p>This change affects app settings. Existing chats can require a configuration update.</p>
+            {button(
+              data.disabled ? "Turn on" : "Turn off",
+              () => save({ server: { name: data.name, disabled: !data.disabled } }),
+              "primary",
+            )}
+          </>
+        )
+      case "Manage skill folders":
+      case "Add MCP server":
+      case "Install plugin": {
+        const mcp = title === "Add MCP server",
+          plugin = title === "Install plugin"
+        return (
+          <>
+            <p>
+              You must approve this change in the local terminal. The request expires after five
+              minutes.
+            </p>
+            {mcp ? (
+              <>
+                {field("name", "Server name")}
+                {pick("transport", "Transport", ["HTTP", "Local process"], form.transport ?? "HTTP")}
+                {form.transport === "Local process" ? (
+                  <>
+                    {field("command", "Executable")}
+                    {field("args", "Arguments · One per line", "", "area")}
+                  </>
+                ) : (
+                  field("url", "URL")
+                )}
+              </>
+            ) : (
+              field("path", "Absolute folder path")
+            )}
+            {plugin ? (
+              <>
+                {field("grants", "Grants · One per line", "", "area")}
+                {toggle("trust", "Trust local processes")}
+              </>
+            ) : (
+              !mcp && toggle("remove", "Remove this folder")
+            )}
+            {button(
+              "Request approval",
+              () =>
+                save({
+                  authorize: mcp
+                    ? {
+                        kind: "mcp",
+                        name: form.name,
+                        ...(form.transport === "Local process"
+                          ? { command: form.command, args: lines(form.args ?? "") }
+                          : { url: form.url }),
+                      }
+                    : plugin
+                      ? {
+                          kind: "plugin",
+                          path: form.path,
+                          grants: lines(form.grants ?? ""),
+                          trust: !!form.trust,
+                        }
+                      : { kind: "skills", path: form.path, remove: !!form.remove },
+                }),
+              "primary",
+            )}
+          </>
+        )
+      }
+      case "Tool approval":
+      case "Agent defaults": {
+        if (!more) return null
+        const a = more.agent
+        return (
+          <>
+            <p>{scope ? "This rule applies to this chat." : "These rules apply to the app."}</p>
+            {field(
+              "confirm",
+              "Ask before these tools · One per line",
+              a.confirm_tools.join("\n"),
+              "area",
+            )}
+            <small>Use * for every tool. Leave the field empty for no prompts.</small>
+            {field("max_steps", "Maximum tool rounds", a.max_steps, "number")}
+            {field("retry_truncated", "Retries for a short reply", a.retry_truncated, "number")}
+            {field("max_tokens", "Reply token budget", a.max_tokens, "number")}
+            {button(
+              scope ? "Apply to this chat" : "Save defaults",
+              async () => {
+                const agent = {
+                  confirm_tools: lines(form.confirm ?? a.confirm_tools.join("\n")),
+                  max_steps: Number(form.max_steps ?? a.max_steps),
+                  retry_truncated: Number(form.retry_truncated ?? a.retry_truncated),
+                  max_tokens: Number(form.max_tokens ?? a.max_tokens),
+                }
+                if (scope)
+                  await change({
+                    op: "session",
+                    command: {
+                      op: "set",
+                      key: "plugins.agent",
+                      value:
+                        "{ " +
+                        Object.entries(agent)
+                          .map(([k, v]) => k + " = " + JSON.stringify(v))
+                          .join(", ") +
+                        " }",
+                      session,
+                    },
+                  })
+                else await save({ agent })
+              },
+              "primary",
+            )}
+            {scope &&
+              button("Reset to app defaults", () =>
+                change({ op: "session", command: { op: "unset", session, key: "plugins.agent" } }),
+              )}
+          </>
+        )
+      }
+      case "Overrides":
+        return (
+          <>
+            <p>These plugin settings apply to this chat.</p>
+            <pre>{pretty(more)}</pre>
+            {field("key", "Plugin setting", "plugins.enabled")}
+            {field("value", "Value in TOML", "[]", "area")}
+            {button("Apply to this chat", () => override(false), "primary")}
+            {button("Reset to inherited value", () => override(true))}
+          </>
+        )
+      case "Plugins":
+        return (
+          <>
+            {nav("Install plugin")}
+            {h.installed.map((item) =>
+              nav(item.id, item.enabled ? "On" : "Off", "Plugin", { plugin: item.id, ...item }),
+            )}
+            {inspectBtn("All plugins", { op: "plugin", command: { op: "list" } })}
+            <h3>Run a command</h3>
+            {field("command", "Command name")}
+            {field("args", "Arguments (JSON)", "{}", "area")}
+            {field("url", "Optional URL")}
+            {inspectBtn("Run", {
+              op: "plugin",
+              command: {
+                op: "run",
+                command: form.command,
+                input: { args: form.args || "{}", url: form.url || null },
+              },
+            })}
+          </>
+        )
+      case "Plugin":
+        return (
+          <>
+            <h3>{plugin}</h3>
+            <pre>{pretty(data.grants)}</pre>
+            {button(
+              data.enabled ? "Disable" : "Enable",
+              () =>
+                change({ op: "plugin", command: { op: data.enabled ? "disable" : "enable", plugin } }),
+              "primary",
+            )}
+            {inspectBtn("Inspect plugin", { op: "plugin", command: { op: "inspect", plugin } })}
+            {field("service", "Service")}
+            {button("Bind service", () =>
+              change({ op: "plugin", command: { op: "bind", plugin, service: form.service } }),
+            )}
+            {button(
+              "Uninstall",
+              async () => {
+                if (confirm("Remove " + plugin + " from this home?"))
+                  await change({ op: "plugin", command: { op: "uninstall", plugin } })
+              },
+              "danger",
+            )}
+          </>
+        )
+      case "Appearance":
+        return (
+          <>
+            {field("size", "Transcript size", localStorage.getItem("size") ?? 19, "number")}
+            {field("space", "Message spacing", localStorage.getItem("space") ?? 36, "number")}
+            {field("theme", "Terminal extensions (JSON)", json(h.config.extensions), "area")}
+            {button(
+              "Save appearance",
+              async () => {
+                const theme = JSON.parse(form.theme ?? json(h.config.extensions))
+                await save({ extensions: theme })
+                for (const k of ["size", "space"]) {
+                  if (form[k]) {
+                    localStorage.setItem(k, form[k])
+                    document.documentElement.style.setProperty("--" + k, Number(form[k]) + "px")
+                  }
+                }
+              },
+              "primary",
+            )}
+            {inspectBtn("Inspect extensions", { op: "extension", command: { op: "list" } })}
+          </>
+        )
+      case "Configuration":
+        return (
+          <>
+            {inspectBtn("Safe settings", { op: "config", command: { op: "show" } })}
+            {inspectBtn("Inspect preset", {
+              op: "preset",
+              command: { op: "inspect", preset: "tavern" },
+            })}
+            {inspectBtn("Resolve services", {
+              op: "preset",
+              command: { op: "inspect", preset: "tavern", resolved: true },
+            })}
+          </>
+        )
+    }
+  }
+  return (
+    <aside className="panel" aria-label={title} tabIndex={-1} ref={root}>
+      <header>
+        {p.back && (
+          <button className="icon" aria-label="Back" onClick={() => close()}>
+            <ChevronLeft />
+          </button>
+        )}
+        <h2>{title}</h2>
+        <button className="icon" aria-label="Close panel" onClick={() => close(true)}>
+          <X />
+        </button>
+      </header>
+      <div className="panel-body">
+        {content()}
+        {result !== undefined && (
+          <section className="result">
+            <div className="row">
+              <b>Result</b>
+              <button onClick={() => navigator.clipboard.writeText(pretty(result))}>Copy</button>
+            </div>
+            <pre tabIndex={0}>{pretty(result)}</pre>
+          </section>
+        )}
+      </div>
+      {p.alert}
+      {busy && (
+        <div className="loading" role="status">
+          Working…
+        </div>
+      )}
+    </aside>
+  )
+}

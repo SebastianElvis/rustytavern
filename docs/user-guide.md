@@ -1,8 +1,17 @@
 # User guide
 
+## Local daemon
+
+Run `rtcli web` to open the browser. Run `rtcli` to open the terminal.
+The CLI starts `rustytavernd` when necessary. Both clients share one home.
+Run `rtcli stop` to stop the daemon. Use `--home DIR` for each command that uses another home.
+The [daemon guide](web.md) explains setup, pairing, upgrades and local approval.
+The [feature map](compatibility.md#client-features) lists the browser controls for CLI operations.
+The examples use the compatibility alias `rustytavern` for `rustytavern-cli`.
+
 ## Interactive terminal
 
-The `rustytavern` binary opens an interactive conversation by default. The terminal writes the chat history into the native terminal scrollback.
+The `rustytavern-cli` binary opens an interactive conversation by default. The terminal writes the chat history into the native terminal scrollback.
 A live area below the history shows the active reply, the message composer, and a status line. Dialogs use the alternate screen.
 Slash commands open forms and selectors. The forms do not require command flags.
 The existing command surface remains available for scripts.
@@ -151,7 +160,7 @@ The setup form saves a pasted key as `api_key` in `config.toml`. A session recor
 
 ## CLI reference
 
-The binary name is `rustytavern`. The binary opens an interactive conversation when the caller supplies no subcommand.
+The binary name is `rustytavern-cli`. The binary opens an interactive conversation when the caller supplies no subcommand.
 The terminal requires an interactive input and output device. The remaining sections define the script interface.
 The global `--home PATH` option selects the home directory. The default is `RUSTYTAVERN_HOME`, then `~/.rustytavern`.
 The home directory holds two files: `config.toml` for every setting and `rustytavern.db` for cards, personas, sessions, and plugin state.
@@ -406,6 +415,7 @@ Later `chat`, `session retry`, `session regenerate`, and `prompt inspect` comman
 
 ```sh
 cargo run --locked -- --home ./home session configure SESSION_ID
+cargo run --locked -- --home ./home session configure SESSION_ID --model MODEL --keep-prompt
 cargo run --locked -- --home ./home session configure SESSION_ID --provider openrouter --model openai/gpt-4.1-nano
 cargo run --locked -- --home ./home session configure SESSION_ID --context-limit 16384 --output-limit 512 --expected-version VERSION
 ```

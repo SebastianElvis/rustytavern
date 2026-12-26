@@ -12,6 +12,8 @@ The crate runs durable character generations with the [Rig](https://crates.io/cr
 - The `phases` module defines the prompt hook phases.
 - The `memory` module keeps the chat summary and the facts, and builds their prompt sections.
 
+The `created` field on `GenerationHandle` identifies the original writer for an idempotency key.
+
 ## Design
 
 The runtime freezes inputs and plugin composition. The runtime saves the request before dispatch.

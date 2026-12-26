@@ -35,10 +35,10 @@ Thank you for your help. This guide explains how to set up the project, change i
 
 ## Run the checks
 
-Run all four checks before you push. The CI runs only the format and lint checks.
+Run all four checks before you push. CI also verifies the [browser build and tests](web/README.md).
 
 ```sh
-cargo fmt --all --check
+cargo --locked fmt --all --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace --all-targets
 cargo deny check
@@ -59,10 +59,10 @@ OPENROUTER_API_KEY=... cargo test -p rustytavern --test live_providers -- --igno
 
 ## Know the workspace
 
-The workspace has five crates. A lower crate must not depend on a higher crate.
+The workspace has six crates. A lower crate must not depend on a higher crate.
 
 ```text
-rustytavern-core  <-  rustytavern-session  <-  rustytavern-runtime  <-  rustytavern  <-  rustytavern-cli
+rustytavern-core  <-  rustytavern-session  <-  rustytavern-runtime  <-  rustytavern  <-  rustytavern-server  <-  rustytavern-cli
 ```
 
 - Change the crate that owns the behavior.

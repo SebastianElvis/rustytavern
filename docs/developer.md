@@ -3,6 +3,12 @@
 This guide serves library embedders, plugin developers, extension authors, and contributors.
 Each reader uses the same host contracts for durable state, permissions, cancellation, and configuration adoption.
 
+## Local clients
+
+The [HTTP API](web.md#http-api) connects the terminal, scripts and browser to the daemon.
+The [server crate](../crates/server/README.md) owns shared commands.
+The [browser guide](../web/README.md) explains schema generation and browser tests.
+
 ## Reader paths
 
 | Reader | Starting points | Development work |

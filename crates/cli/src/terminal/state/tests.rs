@@ -1,5 +1,6 @@
 use super::*;
 use ratatui::{Terminal, backend::TestBackend};
+use rustytavern::config::Application;
 
 fn key(ui: &mut Ui, value: &str) {
     for character in value.chars() {

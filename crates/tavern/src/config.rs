@@ -22,7 +22,7 @@ use crate::{
 pub const CONFIG_FILE: &str = "config.toml";
 pub const DATABASE_FILE: &str = "rustytavern.db";
 /// The database namespace of the per-session settings.
-const SESSION_SETTINGS: &str = "rustytavern.session";
+pub const SESSION_SETTINGS: &str = "rustytavern.session";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -173,25 +173,29 @@ impl Configuration {
     /// The method hides each API key and MCP server environment value.
     pub fn redacted(&self) -> Result<Value> {
         let mut value = serde_json::to_value(self)?;
-        if let Some(providers) = value["providers"].as_object_mut() {
+        if let Some(providers) = value.get_mut("providers").and_then(Value::as_object_mut) {
             for provider in providers.values_mut() {
                 if provider.get("api_key").is_some() {
                     provider["api_key"] = json!("<hidden>");
                 }
             }
         }
-        if let Some(servers) = value
-            .pointer_mut("/plugins/mcp/servers")
-            .and_then(Value::as_object_mut)
-        {
-            for server in servers.values_mut() {
-                if let Some(env) = server.get_mut("env").and_then(Value::as_object_mut) {
-                    env.values_mut().for_each(|v| *v = json!("<hidden>"));
-                }
+        Ok(safe_overrides(value))
+    }
+}
+
+pub fn safe_overrides(mut value: Value) -> Value {
+    if let Some(servers) = value
+        .pointer_mut("/plugins/mcp/servers")
+        .and_then(Value::as_object_mut)
+    {
+        for server in servers.values_mut() {
+            if let Some(env) = server.get_mut("env").and_then(Value::as_object_mut) {
+                env.values_mut().for_each(|v| *v = json!("<hidden>"));
             }
         }
-        Ok(value)
     }
+    value
 }
 
 /// The function reads one TOML value, such as `["agent"]`, `8`, or `"text"`.
@@ -346,7 +350,7 @@ impl Application {
         };
         self.merged(&self.session_settings(session)?)
     }
-    fn merged(&self, settings: &Value) -> Result<Configuration> {
+    pub fn merged(&self, settings: &Value) -> Result<Configuration> {
         let mut value = serde_json::to_value(&self.config)?;
         merge_json(&mut value, settings);
         serde_json::from_value(value).map_err(|error| {
@@ -363,6 +367,17 @@ impl Application {
         key: &str,
         value: Option<Value>,
     ) -> Result<Value> {
+        let settings = self.proposed_setting(session, key, value)?;
+        self.store
+            .state_write(SESSION_SETTINGS, session, &settings)?;
+        Ok(settings)
+    }
+    pub fn proposed_setting(
+        &self,
+        session: &str,
+        key: &str,
+        value: Option<Value>,
+    ) -> Result<Value> {
         self.store.session(session)?;
         let path = key.split('.').collect::<Vec<_>>();
         if path.len() < 2 || path[0] != "plugins" || path.iter().any(|part| part.is_empty()) {
@@ -374,8 +389,7 @@ impl Application {
         let mut settings = self.session_settings(session)?;
         set_path(&mut settings, &path, value);
         self.merged(&settings)?;
-        self.store
-            .state_write(SESSION_SETTINGS, session, &settings)?;
+
         Ok(settings)
     }
     pub fn credentials(&self) -> ConfigCredentials {

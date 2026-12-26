@@ -3303,7 +3303,9 @@ dependencies = [
  "ratatui",
  "ratatui-image",
  "ratatui-textarea",
+ "reqwest",
  "rustytavern",
+ "rustytavern-server",
  "serde",
  "serde_json",
  "syntect",
@@ -3311,6 +3313,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "unicode-width",
+ "uuid",
 ]
 
 [[package]]
@@ -3346,6 +3349,25 @@ dependencies = [
  "tokio",
  "tokio-util",
  "url",
+]
+
+[[package]]
+name = "rustytavern-server"
+version = "0.1.0"
+dependencies = [
+ "async-stream",
+ "axum",
+ "base64 0.23.1",
+ "clap",
+ "reqwest",
+ "rustytavern",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "uuid",
 ]
 
 [[package]]

@@ -1,13 +1,16 @@
 # Architecture
 
+The [local daemon](web.md) hosts the product library and serves the [browser client](web-design.md).
+The CLI and browser share the daemon for each home.
+
+![Both clients use one local HTTP API.](assets/web-architecture.svg)
+
 ## Current implementation
 
-RustyTavern uses a virtual workspace with five crates. Each crate owns one layer and its README.
+RustyTavern uses a virtual workspace with six crates. Each crate owns one layer and its README.
 Modules separate related implementation areas within each crate. The CLI supplies the interactive terminal and script commands.
 The product library assembles the runtime, the essential plugins, installed plugins, and extensions. The runtime uses the session, prompt, and storage interfaces.
 A plugin changes agent behavior or adds content to the agent context. An extension changes only the application appearance.
-
-![Runtime architecture](assets/runtime-architecture.svg)
 
 | Directory | Package | Responsibility |
 | --- | --- | --- |
@@ -15,9 +18,10 @@ A plugin changes agent behavior or adds content to the agent context. An extensi
 | [`session`](../crates/session/README.md) | `rustytavern-session` | Session records, provider settings, native exports, pure prompt compilation, and the SQLite store. |
 | [`runtime`](../crates/runtime/README.md) | `rustytavern-runtime` | Rig provider and source adapters, plugin contracts, the external process host, prompt phases, and the Rig agent runtime. |
 | [`tavern`](../crates/tavern/README.md) | `rustytavern` | Product assembly, the essential plugins, installed plugins, extensions, configuration, and public library exports. |
+| [`server`](../crates/server/README.md) | `rustytavern-server` | The local HTTP API, shared commands, event streams and browser access. |
 | [`cli`](../crates/cli/README.md) | `rustytavern-cli` | The interactive terminal and script interface. |
 
-The dependency graph is one chain: core, session, runtime, product, and CLI. The runtime has no product library dependency.
+The server imports the product library. The runtime has no product library dependency.
 The [workspace guide](architecture.md#workspace-boundaries) records dependency direction and feature choices.
 
 ### Runtime ordering
@@ -72,7 +76,7 @@ The host must save operation inputs and results before it exposes durable events
 
 The session crate owns pure records, prompt compilation, and storage. The runtime depends on the session crate.
 The product library depends on the runtime. The runtime has no product library dependency.
-The CLI depends on the assembled product library. The library has no terminal dependency.
+The CLI imports the shared protocol and uses library types for display. The library has no terminal dependency.
 The model and source adapters keep separate modules and network policies. The product library keeps plugin installation and extensions above the runtime plugin contracts.
 
 | Package | Direct workspace dependencies |
@@ -81,7 +85,8 @@ The model and source adapters keep separate modules and network policies. The pr
 | `rustytavern-session` | `rustytavern-core` |
 | `rustytavern-runtime` | `rustytavern-core`, `rustytavern-session` |
 | `rustytavern` | `rustytavern-core`, `rustytavern-session`, `rustytavern-runtime` |
-| `rustytavern-cli` | `rustytavern` |
+| `rustytavern-server` | `rustytavern` |
+| `rustytavern-cli` | `rustytavern`, `rustytavern-server` |
 
 ### Public library paths
 
@@ -101,7 +106,7 @@ The project reuses libraries for general infrastructure. The project keeps its r
 | SQLite | `rusqlite` | The store owns transactions, fencing, and the SQL schema. |
 | Errors | `thiserror` | The public error excludes private causes and credentials. |
 | Async work and cancellation | `tokio`, `tokio-util` | The runtime owns leases, cleanup, and durable completion. |
-| CLI | `clap` | The CLI maps commands to library operations. |
+| CLI | `clap` | The CLI maps flags to HTTP commands. |
 | Terminal rendering | `ratatui`, `crossterm`, `syntect` | The CLI owns event handling, restoration, the inline area, scrollback history, and code colors. |
 | Text editing | `ratatui-textarea` | The CLI owns form validation, slash routing, and input bounds. |
 | Markdown | `pulldown-cmark`, `unicode-width` | The CLI converts messages into styled and wrapped transcript lines. |
@@ -126,9 +131,16 @@ The product must retain estimated-count labels for other models.
 
 ## Architecture figures
 
-The figures show the current implementation. The product map includes the installed plugin layer.
+The [daemon diagram](web.md#components) shows the current clients and process boundaries.
+The product map, runtime diagram and generation workflow below describe the earlier terminal release.
+In the current release, the server calls the library for both clients.
 
 ### Build
+
+The new figure uses the Kriterion and Dispatch Hub layouts as references.
+The GAN and CycleGAN examples guide the fills and edge labels.
+The figure passes the bounds and label checks. The minimum text size is 8.34 pt at 180 mm.
+The reviewers checked the call paths and the color and grayscale previews.
 
 The renderer requires `latexmk` and `pdftocairo`.
 
@@ -141,19 +153,13 @@ The reviewed PNG files provide previews.
 
 ### Product map
 
-![Product map](assets/product-map.svg)
-
 [TikZ source](assets/product-map.tex) · [PDF](assets/product-map.pdf) · [SVG](assets/product-map.svg) · [PNG](assets/product-map.png)
 
 ### Runtime architecture
 
-![Runtime architecture](assets/runtime-architecture.svg)
-
 [TikZ source](assets/runtime-architecture.tex) · [PDF](assets/runtime-architecture.pdf) · [SVG](assets/runtime-architecture.svg) · [PNG](assets/runtime-architecture.png)
 
 ### Generation workflow
-
-![Generation workflow](assets/generation-workflow.svg)
 
 [TikZ source](assets/generation-workflow.tex) · [PDF](assets/generation-workflow.pdf) · [SVG](assets/generation-workflow.svg) · [PNG](assets/generation-workflow.png)
 

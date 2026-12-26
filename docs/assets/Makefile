@@ -1,6 +1,6 @@
 LATEXMK ?= latexmk
 PDFTOCAIRO ?= pdftocairo
-SOURCES := product-map.tex runtime-architecture.tex generation-workflow.tex database-model.tex
+SOURCES := product-map.tex runtime-architecture.tex generation-workflow.tex database-model.tex web-architecture.tex
 PDFS := $(SOURCES:.tex=.pdf)
 SVGS := $(SOURCES:.tex=.svg)
 

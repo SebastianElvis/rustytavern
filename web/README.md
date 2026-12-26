@@ -1,0 +1,40 @@
+# RustyTavern browser client
+
+The browser uses the [local daemon](../docs/web.md) for data, commands and event streams.
+The [design guide](DESIGN.md) defines the visual system.
+
+Run these commands from the repository root.
+
+```sh
+./scripts/build-local.sh
+./target/debug/rtcli web
+```
+
+Run `npm --prefix web run dev` to rebuild files when you edit them.
+Refresh the browser after a build. The daemon serves the static files and HTTP API on the same port.
+
+## Tests
+
+The test creates a temporary home. It uses a local model fixture.
+It requires the debug binaries, the browser build and Python 3 for the local MCP fixture.
+
+```sh
+cd web
+npx --no-install playwright install chromium
+npm test
+```
+
+Set `CHROME_CHANNEL=chrome` to use an existing Chrome installation.
+
+## Command types
+
+Run these commands from `web` after a change to the Rust protocol.
+
+```sh
+cargo run --locked -q -p rustytavern-server --example openapi > ../target/api.json
+npx --no-install openapi-typescript ../target/api.json --default-non-nullable false -o src/api.d.ts
+npm run build
+```
+
+The browser test covers desktop and 390 px layouts.
+CI checks that the command types match the Rust schema.

@@ -8,7 +8,7 @@ use std::{
 };
 
 fn run(data: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_rustytavern"))
+    Command::new(env!("CARGO_BIN_EXE_rustytavern-cli"))
         .arg("--home")
         .arg(data)
         .args(args)

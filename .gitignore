@@ -13,3 +13,10 @@
 /docs/assets/*.log
 /docs/assets/*.out
 /docs/assets/*.synctex.gz
+
+/web/node_modules/
+/web/dist/
+/web/test-results/
+/.impeccable/
+.rustytavern-server.json
+.daemon.lock

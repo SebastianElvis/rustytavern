@@ -7,6 +7,9 @@ mod drivers;
 mod prompts;
 mod sources;
 mod tools;
+#[cfg(feature = "mcp")]
+pub use tools::mcp::test_server;
+pub use tools::skills::skill_catalog;
 
 use std::{collections::BTreeMap, sync::Arc};
 

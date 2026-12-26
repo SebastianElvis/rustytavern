@@ -1,0 +1,962 @@
+import { useEffect, useState, useRef, useLayoutEffect } from "react"
+import { createRoot } from "react-dom/client"
+import Markdown from "react-markdown"
+import {
+  BookUser,
+  Library,
+  Search,
+  Settings,
+  Plus,
+  ChevronLeft,
+  ChevronRight,
+  ChevronDown,
+  ArrowUp,
+  RotateCw,
+  Ellipsis,
+  SlidersHorizontal,
+  Menu,
+  Square,
+  X,
+  ArrowDown,
+  PanelLeft,
+  AlignLeft,
+  Check,
+  TriangleAlert,
+} from "lucide-react"
+import {
+  request,
+  type Card,
+  type Home,
+  type Page,
+  type Data,
+  type Command,
+  type Message,
+  type Request,
+  call,
+  connect,
+  active,
+  events,
+} from "./client"
+import { Panel, type Screen } from "./Panel"
+import "./style.css"
+
+function Brand() {
+  return (
+    <div className="brand">
+      <svg
+        width="32"
+        height="38"
+        viewBox="0 0 30 38"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+      >
+        <path d="M11 9Q8 -1 19 3Q22 4 19 9M3 15L10 9H20L27 15ZM6 15L9 32H21L24 15M6 34H24" />
+        <path fill="currentColor" d="M15 20Q22 28 15 29Q9 28 15 20Z" />
+      </svg>
+      RustyTavern
+    </div>
+  )
+}
+const portraits = new Map<string, { users: number; image: Promise<string> }>()
+export function Portrait({ name, user = false, card }: { name: string; user?: boolean; card?: Card }) {
+  const [src, setSrc] = useState("")
+  useEffect(() => {
+    setSrc("")
+    if (!card || user || card.format === "json") return
+    const id = card.id
+    let disposed = false
+    const entry = portraits.get(id) ?? {
+      users: 0,
+      image: request("portraits/" + id)
+        .then((r) => r.blob())
+        .then((blob) => URL.createObjectURL(blob))
+        .catch(() => ""),
+    }
+    entry.users++
+    portraits.set(id, entry)
+    entry.image.then((url) => {
+      if (!disposed) setSrc(url)
+    })
+    return () => {
+      disposed = true
+      if (!--entry.users) {
+        portraits.delete(id)
+        entry.image.then((url) => URL.revokeObjectURL(url))
+      }
+    }
+  }, [card?.id, user])
+  const art = user
+    ? "rowan"
+    : name === "Mira" || name === "Lumen"
+      ? "mira"
+      : ["sun", "moon", "mira"][name.length % 3]
+  return (
+    <img
+      className="portrait"
+      alt=""
+      src={src || "/assets/" + art + ".svg"}
+      onError={() => setSrc("")}
+    />
+  )
+}
+const shortcuts = [
+  "New chat",
+  "Characters",
+  "Model",
+  "Tools",
+  "Memory",
+  "Worldbooks",
+  "Inspect prompt",
+  "Export",
+  "Continue",
+  "Write as me",
+  "Regenerate",
+  "Settings",
+]
+for (const key of ["size", "space"]) {
+  const value = localStorage.getItem(key)
+  if (value) document.documentElement.style.setProperty("--" + key, Number(value) + "px")
+}
+const homeRequest = connect()
+function approvalQuestion(name: string, call: string) {
+  const tool = call.split(" ", 1)[0]
+  try {
+    const input = JSON.parse(call.slice(tool.length))
+    if (tool === "read_skill" && typeof input.name === "string") {
+      return input.path
+        ? "Can " + name + " read " + input.path + " from the " + input.name + " skill?"
+        : "Can " + name + " read the " + input.name + " skill?"
+    }
+    if (tool === "web_fetch" && typeof input.url === "string")
+      return "Can " + name + " open " + new URL(input.url).host + "?"
+  } catch {
+    // The tool can use plain text arguments.
+  }
+  const [server, operation] = tool.split("__", 2)
+  return "Can " + name + " run " + (operation ? operation + " on " + server : tool) + "?"
+}
+function App() {
+  const [home, setHome] = useState<Home>(),
+    [page, setPage] = useState<Page>(),
+    [offline, setOffline] = useState("")
+  const [screens, setScreens] = useState<Screen[]>([]),
+    [rail, setRail] = useState(false),
+    [search, setSearch] = useState(false),
+    [filter, setFilter] = useState("")
+  const [draft, setDraft] = useState(""),
+    [busy, setBusy] = useState(false),
+    [notice, setNotice] = useState(""),
+    [error, setError] = useState("")
+  const [run, setRun] = useState(""),
+    [reply, setReply] = useState(""),
+    [pending, setPending] = useState<string[][]>([]),
+    [steps, setSteps] = useState<string[]>([])
+  const [away, setAway] = useState(false),
+    [verbose, setVerbose] = useState(false)
+  const scroll = useRef<HTMLDivElement>(null),
+    composer = useRef<HTMLTextAreaElement>(null),
+    follow = useRef(true),
+    opener = useRef<HTMLElement | null>(null)
+  const chosen = useRef(""),
+    drafts = useRef(new Map<string, string>()),
+    key = useRef({ text: "", id: "", session: "" })
+  const [narrow, setNarrow] = useState(window.innerWidth <= 800)
+  useEffect(() => {
+    const resize = () => setNarrow(window.innerWidth <= 800)
+    window.addEventListener("resize", resize)
+    return () => window.removeEventListener("resize", resize)
+  }, [])
+  const screen = screens.at(-1),
+    chat = page?.session,
+    id = chat?.id ?? "",
+    messages = page?.messages ?? [],
+    last = messages.at(-1)
+  const character = (cid: string) => home?.cards.find((c) => c.id === cid)?.name || "Character"
+  const name = character(chat?.character_id ?? ""),
+    persona = home?.personas.find((p) => p.id === chat?.persona_id)?.name ?? "You"
+  const open = (title: string, data: Data = {}) => {
+    if (!screen) opener.current = document.activeElement as HTMLElement
+    setRail(false)
+    setError("")
+    setScreens((s) => (s.at(-1)?.title === title ? s : [...s, { title, data }]))
+  }
+  function close(all = false) {
+    setError("")
+    setScreens((s) => (all ? [] : s.slice(0, -1)))
+    if (all || screens.length <= 1)
+      requestAnimationFrame(() =>
+        opener.current?.isConnected ? opener.current.focus() : composer.current?.focus(),
+      )
+  }
+  function flash(text: string) {
+    setNotice(text)
+    setTimeout(() => setNotice((t) => (t === text ? "" : t)), 3200)
+  }
+  function fail(e: unknown) {
+    if (!sessionStorage.getItem("access")) setOffline("The connection expired.")
+    setError(e instanceof Error ? e.message : "The operation failed.")
+  }
+  async function act(fn: () => Promise<unknown>) {
+    if (busy) return
+    setBusy(true)
+    setError("")
+    try {
+      await fn()
+    } catch (e) {
+      fail(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function load(session: string) {
+    const data = await call<Page>("sessions/" + session)
+    if (session !== chosen.current) return
+    setPage(data)
+    if (active(data.last)) setRun(data.last!.id)
+    return data
+  }
+  async function choose(session: string) {
+    drafts.current.set(id, draft)
+    chosen.current = session
+    sessionStorage.setItem("chat", session)
+    setDraft(drafts.current.get(session) ?? "")
+    setRail(false)
+    setScreens([])
+    setPage(undefined)
+    setReply("")
+    setRun("")
+    setPending([])
+    setSteps([])
+    setError("")
+    follow.current = true
+    setAway(false)
+    if (session) {
+      await load(session)
+      requestAnimationFrame(() => composer.current?.focus())
+    }
+  }
+  async function refresh(session?: string) {
+    const h = await call<Home>("bootstrap")
+    setHome(h)
+    if (session !== undefined && session !== id) await choose(session)
+    else if (id) await load(id)
+  }
+  useEffect(() => {
+    homeRequest
+      .then(async (h) => {
+        setHome(h)
+        const saved = sessionStorage.getItem("chat")
+        if (saved) {
+          try {
+            await choose(saved)
+            return
+          } catch {
+            sessionStorage.removeItem("chat")
+          }
+        }
+        if (h.sessions.length) await choose(h.sessions[0].id)
+      })
+      .catch((e) => setOffline(e.message))
+  }, [])
+  useEffect(() => {
+    function focus() {
+      if (!busy && !run && !screen && !page?.before) refresh().catch(fail)
+    }
+    function esc(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        if (screen) close()
+        else setRail(false)
+      }
+    }
+    window.addEventListener("focus", focus)
+    window.addEventListener("keydown", esc)
+    return () => {
+      window.removeEventListener("focus", focus)
+      window.removeEventListener("keydown", esc)
+    }
+  })
+  useEffect(() => {
+    if (!run || !id) return
+    const controller = new AbortController(),
+      signal = controller.signal
+    let gap = false
+    setReply("")
+    setPending([])
+    setSteps([])
+    async function listen() {
+      const path = "generations/" + run
+      try {
+        const initial = await call(path, undefined, signal)
+        if (signal.aborted) return
+        setPending(initial.pending ?? [])
+        await events(
+          run,
+          (v) => {
+            if (v.type === "gap" || v.missed_events) gap = true
+            if (v.type === "text_delta" && !gap) setReply((t) => t + v.text)
+            if (v.type === "draft_reset") {
+              gap = false
+              setReply(v.text)
+            }
+            if (v.type === "tool_approval")
+              call(path, undefined, signal)
+                .then((g) => {
+                  if (!signal.aborted) setPending(g.pending ?? [])
+                })
+                .catch(() => {})
+            if (
+              ["tool_call", "tool_result", "thinking", "reasoning_delta", "source"].includes(v.type) &&
+              v.text
+            )
+              setSteps((s) => [...s.slice(-63), v.type.replaceAll("_", " ") + " · " + v.text])
+          },
+          signal,
+        )
+        let g = await call(path, undefined, signal)
+        while (active(g) && !signal.aborted) {
+          setReply(g.draft)
+          setPending(g.pending ?? [])
+          await new Promise((r) => setTimeout(r, 400))
+          g = await call(path, undefined, signal)
+        }
+        if (signal.aborted) return
+        setPending([])
+        setReply("")
+        setRun("")
+        if (g.mode === "impersonate" && g.status === "completed") setDraft(g.draft)
+        if (g.error) setError(g.error.message)
+        await load(id).catch(fail)
+        if (g.status === "completed" && g.mode !== "impersonate") {
+          const memory = await command({ op: "memory", command: { op: "show", session: id } }).catch(
+            fail,
+          )
+          if (memory && memory.due)
+            await command({ op: "memory", command: { op: "update", session: id, if_due: true } }).catch(
+              fail,
+            )
+        }
+      } catch (e) {
+        if (!signal.aborted) {
+          if (!sessionStorage.getItem("access")) {
+            setOffline("The connection expired.")
+            return
+          }
+          setError("The connection stopped. The app will check the saved reply.")
+          setTimeout(() => {
+            if (!signal.aborted) {
+              setError("")
+              setReply("")
+              setSteps([])
+              gap = false
+              listen()
+            }
+          }, 1500)
+        }
+      }
+    }
+    listen()
+    return () => controller.abort()
+  }, [run, id])
+  useEffect(() => {
+    if (!run || !pending.length) return
+    const controller = new AbortController()
+    const timer = setInterval(
+      () =>
+        call("generations/" + run, undefined, controller.signal)
+          .then((g) => setPending(g.pending ?? []))
+          .catch(() => {}),
+      1500,
+    )
+    return () => {
+      clearInterval(timer)
+      controller.abort()
+    }
+  }, [run, pending.length])
+  useLayoutEffect(() => {
+    if (follow.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight
+  }, [messages, reply, steps, pending])
+  useLayoutEffect(() => {
+    if (composer.current) {
+      const t = composer.current
+      t.style.height = "auto"
+      t.style.height = t.scrollHeight + "px"
+    }
+  }, [draft])
+  async function command(cmd: Command, extra: Partial<Request> = {}, signal?: AbortSignal) {
+    const request: Request = {
+      expected_version: chat?.version,
+      previous_title: chat?.title,
+      settings_tag: home?.tag,
+      command: cmd,
+      ...extra,
+    }
+    return call("commands", request, signal)
+  }
+  async function start(
+    mode: "chat" | "regenerate" | "impersonate" | "continue",
+    version = chat?.version,
+  ) {
+    if (!id || run) return
+    if (mode === "impersonate" && draft && !confirm("Replace the current draft?")) return
+    const text = draft.trim()
+    if (mode === "chat" && !text) return
+    if (key.current.text !== text || key.current.session !== id)
+      key.current = { text, session: id, id: crypto.randomUUID() }
+    const result = await command(
+      mode === "chat"
+        ? { op: "chat", session: id, input: { message: text }, idempotency_key: key.current.id }
+        : { op: "session", command: { op: mode, session: id } },
+      { expected_version: version },
+    )
+    if (mode === "chat") {
+      setDraft("")
+      key.current.text = ""
+    }
+    setRun(result.generation_id)
+    follow.current = true
+    setAway(false)
+    close(true)
+    await load(id)
+  }
+  function action(title: string) {
+    if (title === "Continue" || title === "Write as me" || title === "Regenerate")
+      return act(() =>
+        start(
+          title === "Continue" ? "continue" : title === "Write as me" ? "impersonate" : "regenerate",
+        ),
+      )
+    open(title)
+  }
+  async function select(at: string) {
+    await command({ op: "session", command: { op: "branch", session: id, at } })
+    setSteps([])
+    await load(id)
+  }
+  async function earlier() {
+    const root = scroll.current!,
+      height = root.scrollHeight
+    const older = await call<Page>(
+      "sessions/" + id + "?version=" + chat?.version + "&before=" + encodeURIComponent(page!.before!),
+    )
+    setPage({ ...older, messages: [...older.messages, ...messages] })
+    requestAnimationFrame(() => {
+      root.scrollTop += root.scrollHeight - height
+    })
+  }
+  async function decide(allow: boolean) {
+    const path = "generations/" + run
+    try {
+      await call(path + "/approvals", { call_id: pending[0][0], allow })
+    } finally {
+      const s = await call(path)
+      setPending(s.pending ?? [])
+    }
+  }
+  function message(m: Message) {
+    const self = m.role === "user",
+      speaker = self ? persona : m.role === "system" ? "System" : name
+    const i = m.alternatives.indexOf(m.id),
+      latest = m === last,
+      hidden = chat?.hidden.includes(m.id)
+    return (
+      <article key={m.id} className={self ? "user" : ""}>
+        <Portrait
+          name={speaker}
+          user={self}
+          card={home?.cards.find((v) => v.id === chat?.character_id)}
+        />
+        <div className="content">
+          <div className="byline">
+            <b>{speaker}</b>
+            {self && <small>You</small>}
+            {hidden && <small>Hidden from the prompt</small>}
+            {(!latest || run) && (
+              <button
+                className="icon msg-menu"
+                aria-label={"Actions for " + speaker}
+                onClick={() => open("Message", { message: m })}
+              >
+                <Ellipsis />
+              </button>
+            )}
+          </div>
+          <div className="prose">
+            <Markdown
+              components={{
+                img: ({ alt }) => <span>{alt}</span>,
+                a: ({ href, children }) => (
+                  <a href={href} target="_blank" rel="noreferrer">
+                    {children}
+                  </a>
+                ),
+              }}
+            >
+              {m.text}
+            </Markdown>
+          </div>
+          {!run && latest && (
+            <div className="reply-buttons">
+              {m.alternatives.length > 1 && (
+                <>
+                  <button
+                    className="icon"
+                    aria-label="Previous alternative"
+                    disabled={!i}
+                    onClick={() => act(() => select(m.alternatives[i - 1]))}
+                  >
+                    <ChevronLeft />
+                  </button>
+                  <strong>
+                    {i + 1} of {m.alternatives.length}
+                  </strong>
+                  <button
+                    className="icon"
+                    aria-label="Next alternative"
+                    disabled={i === m.alternatives.length - 1}
+                    onClick={() => act(() => select(m.alternatives[i + 1]))}
+                  >
+                    <ChevronRight />
+                  </button>
+                  <i />
+                </>
+              )}
+              {(self || m.parent_id) && (
+                <button onClick={() => action("Regenerate")}>
+                  <RotateCw />
+                  {self ? "Retry" : "Regenerate"}
+                </button>
+              )}
+              <button
+                className="icon"
+                aria-label="Message actions"
+                onClick={() => open("Message", { message: m })}
+              >
+                <Ellipsis />
+              </button>
+            </div>
+          )}
+        </div>
+      </article>
+    )
+  }
+  if (!home || offline)
+    return (
+      <div className="start">
+        <Brand />
+        {offline ? (
+          <>
+            <p role="alert">{offline}</p>
+            <p>
+              Run <code>rtcli web</code> to open a new tab.
+            </p>
+          </>
+        ) : (
+          <p>Opening your chats…</p>
+        )}
+      </div>
+    )
+  const ready = Object.keys(home.config.providers ?? {}).length > 0
+  const next = !ready
+    ? "Connect provider"
+    : !home.cards.length
+      ? "Characters"
+      : !home.personas.length
+        ? "Create persona"
+        : "New chat"
+  const matches = shortcuts.filter(
+    (x) => draft.startsWith("/") && x.toLowerCase().startsWith(draft.slice(1).toLowerCase()),
+  )
+  const canKeep =
+    page?.last &&
+    !run &&
+    ["failed", "cancelled", "interrupted"].includes(page.last.status) &&
+    page.last.draft &&
+    !page.last.accepted_message &&
+    page.last.mode === "reply"
+  const alert = error && (
+    <div role="alert" className="alert">
+      <TriangleAlert />
+      <div>
+        {error}{" "}
+        <button
+          onClick={() =>
+            act(async () => {
+              await refresh()
+              close(true)
+            })
+          }
+        >
+          Refresh
+        </button>
+      </div>
+      <button aria-label="Dismiss" className="icon" onClick={() => setError("")}>
+        <X />
+      </button>
+    </div>
+  )
+  return (
+    <div className={"app " + (rail ? "toggle " : "") + (screen ? "panel-open" : "")}>
+      {rail && (
+        <button className="scrim" aria-label="Close navigation" onClick={() => setRail(false)} />
+      )}
+      <aside className="rail" inert={narrow && !!screen}>
+        <Brand />
+        <button className="new" onClick={() => open(next)}>
+          <Plus />
+          New chat
+        </button>
+        <button onClick={() => open("Characters")}>
+          <BookUser />
+          Characters
+        </button>
+        <button onClick={() => open("Library")}>
+          <Library />
+          Library
+        </button>
+        <div className="section">
+          <b>Recent chats</b>
+          <button
+            className="icon"
+            aria-label="Search chats"
+            onClick={() => {
+              setSearch(!search)
+              setFilter("")
+            }}
+          >
+            <Search />
+          </button>
+        </div>
+        {search && (
+          <input
+            autoFocus
+            placeholder="Find a chat"
+            aria-label="Find a chat"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+          />
+        )}
+        <nav>
+          {home.sessions
+            .filter((c) =>
+              ((c.title ?? "") + character(c.character_id))
+                .toLowerCase()
+                .includes(filter.toLowerCase()),
+            )
+            .map((c) => (
+              <div className={"recent " + (c.id === id ? "selected" : "")} key={c.id}>
+                <button onClick={() => act(() => choose(c.id))}>
+                  <Portrait
+                    name={character(c.character_id)}
+                    card={home.cards.find((v) => v.id === c.character_id)}
+                  />
+                  <span>
+                    <b>{c.title || character(c.character_id)}</b>
+                    <small>{c.title ? character(c.character_id) : c.model}</small>
+                  </span>
+                </button>
+                <button
+                  className="icon"
+                  aria-label="Chat actions"
+                  onClick={() =>
+                    act(async () => {
+                      if (c.id !== id) await choose(c.id)
+                      open("Chat actions")
+                    })
+                  }
+                >
+                  <Ellipsis />
+                </button>
+              </div>
+            ))}
+          {home.sessions.length > 0 && home.sessions.length % 50 === 0 && (
+            <button
+              onClick={() =>
+                act(async () => {
+                  const data = await call<Home>("bootstrap?offset=" + home.sessions.length)
+                  if (!data.sessions.length) flash("You reached the first chat.")
+                  setHome({ ...home, sessions: [...home.sessions, ...data.sessions] })
+                })
+              }
+            >
+              Older chats
+            </button>
+          )}
+          {!home.sessions.length && <p className="muted">Your chats will appear here.</p>}
+        </nav>
+        <button className="settings" onClick={() => open("Settings")}>
+          <Settings />
+          Settings
+        </button>
+      </aside>
+      <main inert={narrow && !!(screen || rail)}>
+        <header>
+          <button
+            className="icon hamburger"
+            aria-label="Toggle navigation"
+            onClick={() => setRail(!rail)}
+          >
+            {rail ? <PanelLeft /> : <Menu />}
+          </button>
+          {chat ? (
+            <>
+              <div className="title">
+                <h1>{chat.title || name}</h1>
+                <small>
+                  {name} · You play {persona}
+                </small>
+              </div>
+              <button className="model" onClick={() => open("Model")}>
+                <span>{chat.model}</span>
+                <ChevronDown />
+              </button>
+              <button
+                className="outline"
+                aria-label="Chat settings"
+                onClick={() => open("Chat settings")}
+              >
+                <SlidersHorizontal />
+                <span>Chat settings</span>
+              </button>
+              <button className="icon" aria-label="More actions" onClick={() => open("Chat actions")}>
+                <Ellipsis />
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="title">New chat</div>
+              <button onClick={() => open("Settings")}>
+                <Settings />
+                Settings
+              </button>
+            </>
+          )}
+        </header>
+        {chat ? (
+          <>
+            <div
+              ref={scroll}
+              className="scroll"
+              onScroll={(e) => {
+                const el = e.currentTarget
+                follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 65
+                setAway(!follow.current)
+              }}
+            >
+              <div className="transcript">
+                {page?.before && <button onClick={() => act(earlier)}>Earlier messages</button>}
+                {!messages.length && <p className="muted">Write the first message to {name}.</p>}
+                {messages.map(message)}
+                {!!steps.length && (
+                  <details
+                    className="activity"
+                    open={verbose}
+                    onToggle={(e) => setVerbose(e.currentTarget.open)}
+                  >
+                    <summary>Activity · {steps.length} updates</summary>
+                    {steps.map((s, i) => (
+                      <pre key={i}>{s}</pre>
+                    ))}
+                  </details>
+                )}
+                {run && (!pending.length || reply) && (
+                  <article>
+                    <Portrait name={name} card={home.cards.find((v) => v.id === chat.character_id)} />
+                    <div className="content">
+                      <b>{name}</b>
+                      <div className="prose live">{reply || (!pending.length ? "Thinking…" : "")}</div>
+                    </div>
+                  </article>
+                )}
+                {canKeep && (
+                  <div className="permission">
+                    <b>Partial reply</b>
+                    <p>{page!.last!.draft}</p>
+                    <button
+                      className="outline"
+                      onClick={() =>
+                        act(async () => {
+                          await command({
+                            op: "session",
+                            command: { op: "accept_draft", session: id, generation: page!.last!.id },
+                          })
+                          await load(id)
+                        })
+                      }
+                    >
+                      Keep partial reply
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="dock">
+              {away && (
+                <button
+                  className="latest"
+                  onClick={() => {
+                    scroll.current!.scrollTop = scroll.current!.scrollHeight
+                  }}
+                >
+                  <ArrowDown />
+                  Latest reply
+                </button>
+              )}
+              {pending.length > 0 && (
+                <div className="permission" role="region" aria-label="Tool approval">
+                  <b>{approvalQuestion(name, pending[0][1])}</b>
+                  <details>
+                    <summary>Tool arguments</summary>
+                    <pre>{pending[0][1]}</pre>
+                  </details>
+                  <small>{pending.length} pending · This decision applies to one call.</small>
+                  <div className="row">
+                    <button className="outline" onClick={() => act(() => decide(false))}>
+                      Deny
+                    </button>
+                    <button className="primary" onClick={() => act(() => decide(true))}>
+                      Allow once
+                    </button>
+                  </div>
+                </div>
+              )}
+              {!screen && alert}
+              {!run && matches.length > 0 && (
+                <div className="slash">
+                  {matches.map((s) => (
+                    <button
+                      key={s}
+                      onClick={() => {
+                        setDraft("")
+                        action(s)
+                      }}
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <form
+                className="composer"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  if (!run && matches.length) {
+                    setDraft("")
+                    action(matches[0])
+                    return
+                  }
+                  if (!run) act(() => start("chat"))
+                }}
+              >
+                <textarea
+                  rows={1}
+                  aria-label="Message"
+                  ref={composer}
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  placeholder={
+                    pending.length ? name + " needs your decision." : "Message " + name + "…"
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      e.preventDefault()
+                      e.currentTarget.form?.requestSubmit()
+                    }
+                  }}
+                />
+                <div className="row">
+                  <button
+                    type="button"
+                    aria-pressed={screen?.title === "Tools"}
+                    onClick={() => (screen?.title === "Tools" ? close(true) : open("Tools"))}
+                  >
+                    <AlignLeft />
+                    Tools
+                  </button>
+                  {run ? (
+                    <button
+                      key="stop"
+                      className="stop"
+                      type="button"
+                      onClick={() => act(() => call("generations/" + run + "/cancel", {}))}
+                    >
+                      <Square size={14} fill="currentColor" />
+                      Stop
+                    </button>
+                  ) : (
+                    <button key="send" disabled={!draft.trim() || busy} className="primary">
+                      Send
+                      <ArrowUp />
+                    </button>
+                  )}
+                </div>
+              </form>
+            </div>
+          </>
+        ) : (
+          <section className="welcome">
+            <div className="start">
+              <Brand />
+              <h1>{ready ? "Who will you talk to?" : "Start your first chat"}</h1>
+              <p>
+                {!ready
+                  ? "Connect a model provider to begin. You can also use a local model."
+                  : !home.cards.length
+                    ? "Choose a character card or try the lighthouse keeper."
+                    : !home.personas.length
+                      ? "Give your character a name to call you."
+                      : "Choose a character and a greeting."}
+              </p>
+              <button className="primary" onClick={() => open(next)}>
+                {next}
+                <ChevronRight />
+              </button>
+              {!screen && alert}
+            </div>
+          </section>
+        )}
+        <div className="sr" role="status">
+          {run
+            ? pending.length
+              ? "A tool needs your approval."
+              : "Reply in progress."
+            : last?.role === "assistant"
+              ? "The reply is ready."
+              : ""}
+        </div>
+      </main>
+      {screen && (
+        <Panel
+          key={screens.length + screen.title}
+          {...{
+            home,
+            screen,
+            chat,
+            page,
+            draft,
+            open,
+            close,
+            refresh,
+            command,
+            act,
+            action,
+            start,
+            select,
+            flash,
+            busy,
+            alert,
+          }}
+          back={screens.length > 1}
+        />
+      )}
+      {notice && (
+        <div role="status" className="notice">
+          <Check />
+          {notice}
+        </div>
+      )}
+    </div>
+  )
+}
+createRoot(document.getElementById("root")!).render(<App />)

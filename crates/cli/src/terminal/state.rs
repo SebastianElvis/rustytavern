@@ -2,10 +2,7 @@ use super::*;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Position, Rect};
 use ratatui_textarea::TextArea;
-use rustytavern::{
-    config::Application,
-    session::{Generation, GenerationMode, GenerationStatus},
-};
+use rustytavern::session::{Generation, GenerationMode, GenerationStatus};
 use serde::{Deserialize, Serialize};
 
 pub(super) const COMMANDS: &[(&str, &str)] = &[
@@ -33,9 +30,6 @@ pub(super) const COMMANDS: &[(&str, &str)] = &[
 
 /// The character preview has these tabs.
 pub(super) const PREVIEW_TABS: &[&str] = &["Overview", "Greetings", "Lorebook", "Prompts"];
-
-/// The namespace and key of the terminal selections in the database.
-const PREFERENCES: (&str, &str) = ("rustytavern.terminal", "preferences");
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -210,7 +204,7 @@ pub(super) struct Ui {
     pub notice: String,
     /// The approver of the running generation and the tool calls that wait for the user.
     /// Each entry holds the call ID and the call text. Parallel calls can wait together.
-    pub approver: Option<rustytavern::runtime::policy::Approver>,
+    pub approver: Option<crate::client::Approver>,
     pub approvals: std::collections::VecDeque<(String, String)>,
     pub busy: bool,
     pub exit: bool,
@@ -363,8 +357,10 @@ pub(super) fn field(name: &'static str, value: &str) -> Field {
 
 impl Ui {
     pub fn open(path: PathBuf) -> Result<Self> {
-        let app = Application::open(&path)?;
-        let (preferences, notice) = match app.store.state_read(PREFERENCES.0, PREFERENCES.1)? {
+        let app = View::open(&path)?;
+        let (preferences, notice) = match serde_json::from_value::<Option<Value>>(
+            app.post("control/preferences", json!({}))?,
+        )? {
             Some(value) => match serde_json::from_value(value) {
                 Ok(value) => (value, String::new()),
                 Err(_) => (
@@ -432,20 +428,18 @@ impl Ui {
     }
     /// The method saves the terminal selections in the database.
     pub fn save(&self) -> Result<()> {
-        let mut app = Application::open(&self.path)?;
-        app.store.state_write(
-            PREFERENCES.0,
-            PREFERENCES.1,
-            &serde_json::to_value(&self.preferences)?,
+        let app = View::open(&self.path)?;
+        app.post(
+            "control/preferences",
+            json!({"preferences":self.preferences}),
         )?;
         if app.config.default_provider != self.preferences.provider {
-            app.config.default_provider = self.preferences.provider.clone();
-            app.save_config()?;
+            app.save(json!({"default_provider":self.preferences.provider}))?;
         }
         Ok(())
     }
     pub fn refresh(&mut self) -> Result<()> {
-        let app = Application::open(&self.path)?;
+        let app = View::open(&self.path)?;
         let Some(id) = &self.preferences.session else {
             self.printed.clear();
             self.head = None;
@@ -458,14 +452,18 @@ impl Ui {
             });
             return Ok(());
         };
-        let session = app.store.session(id)?;
-        let card = app.store.card(&session.character_id)?;
-        let persona = app.store.persona(&session.persona_id)?;
+        let mut chat = app.chat(id)?;
+        let session: rustytavern::session::Session =
+            serde_json::from_value(chat["session"].take())?;
+        let card = app.card(&session.character_id)?;
+        let persona = app.persona(&session.persona_id)?;
         self.title = format!("{} · {}", card.name(), persona.name);
         self.model = Some([session.model.clone(), session.provider.clone()]);
         self.names = [text_label(card.name()), text_label(&persona.name)];
-        let history = app.store.history(id)?;
-        let messages = app.store.messages(id)?;
+        let history: Vec<rustytavern::session::Message> =
+            serde_json::from_value(chat["history"].take())?;
+        let messages: Vec<rustytavern::session::Message> =
+            serde_json::from_value(chat["messages"].take())?;
         let common = history
             .iter()
             .zip(&self.printed)
@@ -1218,13 +1216,10 @@ impl Ui {
                 } else {
                     "The reply is saved.".into()
                 };
-                let due = |app: Application, session: &str| {
-                    rustytavern::runtime::memory::due(app.store.as_ref(), session)
-                };
                 if let Some(session) = self.preferences.session.clone()
-                    && Application::open(&self.path)
-                        .and_then(|app| due(app, &session))
-                        .unwrap_or(false)
+                    && View::open(&self.path)
+                        .and_then(|app| app.memory(&session))
+                        .is_ok_and(|v| v["due"] == true)
                 {
                     let update = MemoryCommand::Update {
                         session,

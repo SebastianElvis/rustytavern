@@ -1,5 +1,27 @@
 # Compatibility and formats
 
+## Client features
+
+The terminal and browser use the [same HTTP commands](web.md#http-api).
+
+| CLI commands | Browser controls |
+| --- | --- |
+| `config`, `model` | Settings → Providers, Prompt and memory, Configuration. Select a model in the chat header. |
+| `card` | Characters → Import character, preview, inspect, export, merge patch or embedded asset. |
+| `persona`, `worldbook` | Library → Create persona, persona details or Worldbook library. Chat settings → Worldbooks sets the order. |
+| `session new`, `list`, `show`, `rename`, `delete`, `export` | New chat, Recent chats, Chat settings → Inspect chat revisions and the chat menu. |
+| `chat`, `session retry`, `regenerate`, `continue`, `impersonate` | Send, Regenerate, Continue and Write as me. Stop cancels a reply. |
+| `session edit`, `hide`, `fork`, `branch`, `accept-draft`, `recover` | The message menu, alternative arrows, Keep partial reply and Recover interrupted work. |
+| `session configure`, `rebind`, `settings`, `set`, `unset` | Model, Identity, Apply defaults and Overrides. Model keeps the chat prompt. Apply defaults replaces it. |
+| `memory`, `prompt` | Chat settings → Memory or Inspect prompt. Replay reads a saved generation. |
+| `plugin`, plugin aliases, `extension`, `preset` | Settings → Plugins, Appearance and Configuration. Run accepts the command name and JSON arguments. |
+| `--events`, `--approve-tools` | The transcript streams replies. Activity shows tool calls. Tool approval controls which calls require a decision. |
+
+The CLI owns local paths, standard input, script output and daemon control.
+The browser uses file pickers and downloads.
+The browser requests local confirmation for new trusted resources through `rtcli authorize`.
+A browser catalog override must use the configured origin when the profile has a key.
+
 ## Support boundary
 
 
@@ -9,7 +31,7 @@
 | Worldbooks | The product stores portable books, lorebook envelopes, and native World Info archives. The core profile executes portable books. | The core profile does not execute native World Info rules. |
 | Conversations | The product stores branches, alternatives, drafts, configuration revisions, and native exports. | The product needs broader reference workflow coverage. |
 | Providers | Five adapters stream text. OpenRouter has local and authorized live evidence. | Other direct vendor endpoints need live validation. |
-| Model discovery | The library fetches and filters advertised model capabilities. CLI and terminal selectors exist. | Integrated checks remain pending. Advertisements do not prove model behavior. |
+| Model discovery | The library fetches and filters advertised model capabilities. The CLI and browser offer model selectors. | Integrated checks remain pending. Advertisements do not prove model behavior. |
 | Tools, MCP, and skills | The essential [agent driver](../crates/tavern/README.md#agent-and-tools) runs a bounded tool loop on OpenRouter and custom adapters. Separate tool plugins connect stdio and HTTP MCP servers through `rmcp` and add Agent Skills. | Durable tool records, saved continuations for each tool step, and per-character skill selection remain pending. |
 | Web search and fetch | The provider runs its native web search tool. The essential `web_fetch` tool reads public HTTPS pages through the scoped host fetcher. | A custom endpoint has no web search. |
 | Voice and image input | The provider contract accepts text only. | Typed media inputs, storage, permissions, and adapters remain pending. |
@@ -268,7 +290,7 @@ cargo run --locked -- --home ./home config provider \
 ```
 
 The custom adapter requires the API root or the full `/chat/completions` URL. Rig adds `/chat/completions` to an API root. The local server must implement the documented Chat Completions SSE subset.
-The server must send a supported finish reason and the final `[DONE]` frame. The caller can use `--api-key-env NAME` when the server requires authentication.
+The server must send a supported finish reason and the final `[DONE]` frame. The provider profile holds the optional key in `config.toml`.
 
 ## Complete request comparison
 

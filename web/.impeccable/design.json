@@ -1,0 +1,398 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-26T12:57:20.193Z",
+  "title": "Design System: RustyTavern",
+  "extensions": {
+    "colorMeta": {
+      "clay": {
+        "role": "primary",
+        "displayName": "Clay",
+        "canonical": "#844936",
+        "tonalRamp": [
+          "oklch(15% 0.0215 38.6)",
+          "oklch(26% 0.0447 38.6)",
+          "oklch(38% 0.0645 38.6)",
+          "oklch(49% 0.0817 38.6)",
+          "oklch(61% 0.0860 38.6)",
+          "oklch(72% 0.0688 38.6)",
+          "oklch(84% 0.0447 38.6)",
+          "oklch(95% 0.0172 38.6)"
+        ]
+      },
+      "send": {
+        "role": "primary",
+        "displayName": "Send",
+        "canonical": "#985d47",
+        "tonalRamp": [
+          "oklch(15% 0.0212 41.1)",
+          "oklch(26% 0.0440 41.1)",
+          "oklch(38% 0.0635 41.1)",
+          "oklch(49% 0.0804 41.1)",
+          "oklch(61% 0.0846 41.1)",
+          "oklch(72% 0.0677 41.1)",
+          "oklch(84% 0.0440 41.1)",
+          "oklch(95% 0.0169 41.1)"
+        ]
+      },
+      "send-hover": {
+        "role": "primary",
+        "displayName": "Send Hover",
+        "canonical": "#7e4735",
+        "tonalRamp": [
+          "oklch(15% 0.0202 38.8)",
+          "oklch(26% 0.0421 38.8)",
+          "oklch(38% 0.0606 38.8)",
+          "oklch(49% 0.0768 38.8)",
+          "oklch(61% 0.0809 38.8)",
+          "oklch(72% 0.0647 38.8)",
+          "oklch(84% 0.0421 38.8)",
+          "oklch(95% 0.0162 38.8)"
+        ]
+      },
+      "sage": {
+        "role": "secondary",
+        "displayName": "Sage",
+        "canonical": "#55674d",
+        "tonalRamp": [
+          "oklch(15% 0.0115 136.2)",
+          "oklch(26% 0.0239 136.2)",
+          "oklch(38% 0.0344 136.2)",
+          "oklch(49% 0.0436 136.2)",
+          "oklch(61% 0.0459 136.2)",
+          "oklch(72% 0.0367 136.2)",
+          "oklch(84% 0.0239 136.2)",
+          "oklch(95% 0.0092 136.2)"
+        ]
+      },
+      "warning": {
+        "role": "secondary",
+        "displayName": "Warning",
+        "canonical": "#8a392b",
+        "tonalRamp": [
+          "oklch(15% 0.0285 31.7)",
+          "oklch(26% 0.0593 31.7)",
+          "oklch(38% 0.0855 31.7)",
+          "oklch(49% 0.1083 31.7)",
+          "oklch(61% 0.1140 31.7)",
+          "oklch(72% 0.0912 31.7)",
+          "oklch(84% 0.0593 31.7)",
+          "oklch(95% 0.0228 31.7)"
+        ]
+      },
+      "ivory": {
+        "role": "neutral",
+        "displayName": "Ivory",
+        "canonical": "#fcf7ef",
+        "tonalRamp": [
+          "oklch(15% 0.0030 79.8)",
+          "oklch(26% 0.0062 79.8)",
+          "oklch(38% 0.0089 79.8)",
+          "oklch(49% 0.0113 79.8)",
+          "oklch(61% 0.0119 79.8)",
+          "oklch(72% 0.0095 79.8)",
+          "oklch(84% 0.0062 79.8)",
+          "oklch(95% 0.0024 79.8)"
+        ]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Paper",
+        "canonical": "#fffaf4",
+        "tonalRamp": [
+          "oklch(15% 0.0024 72.7)",
+          "oklch(26% 0.0050 72.7)",
+          "oklch(38% 0.0072 72.7)",
+          "oklch(49% 0.0091 72.7)",
+          "oklch(61% 0.0096 72.7)",
+          "oklch(72% 0.0077 72.7)",
+          "oklch(84% 0.0050 72.7)",
+          "oklch(95% 0.0019 72.7)"
+        ]
+      },
+      "oatmeal": {
+        "role": "neutral",
+        "displayName": "Oatmeal",
+        "canonical": "#f3e9dd",
+        "tonalRamp": [
+          "oklch(15% 0.0048 72.6)",
+          "oklch(26% 0.0101 72.6)",
+          "oklch(38% 0.0145 72.6)",
+          "oklch(49% 0.0184 72.6)",
+          "oklch(61% 0.0194 72.6)",
+          "oklch(72% 0.0155 72.6)",
+          "oklch(84% 0.0101 72.6)",
+          "oklch(95% 0.0039 72.6)"
+        ]
+      },
+      "panel": {
+        "role": "neutral",
+        "displayName": "Panel",
+        "canonical": "#f7eee4",
+        "tonalRamp": [
+          "oklch(15% 0.0041 70.5)",
+          "oklch(26% 0.0086 70.5)",
+          "oklch(38% 0.0124 70.5)",
+          "oklch(49% 0.0157 70.5)",
+          "oklch(61% 0.0165 70.5)",
+          "oklch(72% 0.0132 70.5)",
+          "oklch(84% 0.0086 70.5)",
+          "oklch(95% 0.0033 70.5)"
+        ]
+      },
+      "selection": {
+        "role": "neutral",
+        "displayName": "Selection",
+        "canonical": "#e9d6c7",
+        "tonalRamp": [
+          "oklch(15% 0.0073 60.7)",
+          "oklch(26% 0.0152 60.7)",
+          "oklch(38% 0.0220 60.7)",
+          "oklch(49% 0.0278 60.7)",
+          "oklch(61% 0.0293 60.7)",
+          "oklch(72% 0.0234 60.7)",
+          "oklch(84% 0.0152 60.7)",
+          "oklch(95% 0.0059 60.7)"
+        ]
+      },
+      "hover": {
+        "role": "neutral",
+        "displayName": "Hover",
+        "canonical": "#eedfd1",
+        "tonalRamp": [
+          "oklch(15% 0.0063 65.6)",
+          "oklch(26% 0.0130 65.6)",
+          "oklch(38% 0.0188 65.6)",
+          "oklch(49% 0.0238 65.6)",
+          "oklch(61% 0.0250 65.6)",
+          "oklch(72% 0.0200 65.6)",
+          "oklch(84% 0.0130 65.6)",
+          "oklch(95% 0.0050 65.6)"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Line",
+        "canonical": "#e4d6c7",
+        "tonalRamp": [
+          "oklch(15% 0.0064 69.4)",
+          "oklch(26% 0.0133 69.4)",
+          "oklch(38% 0.0191 69.4)",
+          "oklch(49% 0.0243 69.4)",
+          "oklch(61% 0.0255 69.4)",
+          "oklch(72% 0.0204 69.4)",
+          "oklch(84% 0.0133 69.4)",
+          "oklch(95% 0.0051 69.4)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#443831",
+        "tonalRamp": [
+          "oklch(15% 0.0052 52.0)",
+          "oklch(26% 0.0108 52.0)",
+          "oklch(38% 0.0156 52.0)",
+          "oklch(49% 0.0198 52.0)",
+          "oklch(61% 0.0208 52.0)",
+          "oklch(72% 0.0167 52.0)",
+          "oklch(84% 0.0108 52.0)",
+          "oklch(95% 0.0042 52.0)"
+        ]
+      },
+      "prose": {
+        "role": "neutral",
+        "displayName": "Prose",
+        "canonical": "#42372f",
+        "tonalRamp": [
+          "oklch(15% 0.0052 58.0)",
+          "oklch(26% 0.0108 58.0)",
+          "oklch(38% 0.0155 58.0)",
+          "oklch(49% 0.0197 58.0)",
+          "oklch(61% 0.0207 58.0)",
+          "oklch(72% 0.0166 58.0)",
+          "oklch(84% 0.0108 58.0)",
+          "oklch(95% 0.0041 58.0)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted",
+        "canonical": "#746459",
+        "tonalRamp": [
+          "oklch(15% 0.0067 56.6)",
+          "oklch(26% 0.0139 56.6)",
+          "oklch(38% 0.0200 56.6)",
+          "oklch(49% 0.0253 56.6)",
+          "oklch(61% 0.0267 56.6)",
+          "oklch(72% 0.0213 56.6)",
+          "oklch(84% 0.0139 56.6)",
+          "oklch(95% 0.0053 56.6)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "welcome": {
+        "displayName": "Welcome",
+        "purpose": "The welcome title introduces a new chat."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Chat and panel titles identify the current view."
+      },
+      "message": {
+        "displayName": "Message",
+        "purpose": "The transcript shows dialogue."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "The interface uses this size for regular text."
+      },
+      "action": {
+        "displayName": "Action",
+        "purpose": "Buttons name actions."
+      },
+      "detail": {
+        "displayName": "Detail",
+        "purpose": "Rows show descriptions and status."
+      },
+      "code": {
+        "displayName": "Code",
+        "purpose": "Tool requests show arguments."
+      }
+    },
+    "shadows": [
+      {
+        "name": "composer",
+        "value": "0 3px 10px #69452e08",
+        "purpose": "The composer, approval request and slash menu use this shadow."
+      }
+    ],
+    "motion": [
+      {
+        "name": "press",
+        "value": "translateY(1px)",
+        "purpose": "A press moves an enabled button down 1px."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "portraits",
+        "value": "520px"
+      },
+      {
+        "name": "panel",
+        "value": "800px"
+      },
+      {
+        "name": "navigation",
+        "value": "960px"
+      },
+      {
+        "name": "header",
+        "value": "1120px"
+      },
+      {
+        "name": "columns",
+        "value": "1399px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Send",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Send submits the draft.",
+      "html": "<button type=\"button\" class=\"ds-btn ds-send\">Send <svg aria-hidden=\"true\" viewBox=\"0 0 24 24\" width=\"19\" height=\"19\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 19V5M5 12l7-7 7 7\"/></svg></button>",
+      "css": ".ds-btn{box-sizing:border-box;display:inline-flex;gap:9px;align-items:center;justify-content:center;min-height:40px;padding:8px 12px;background:none;border:1px solid transparent;border-radius:10px;font:500 15px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;color:#443831;cursor:pointer}.ds-btn:hover:enabled,.ds-btn[aria-pressed=true]{background:var(--hover,#eedfd1)}.ds-btn:focus-visible{outline:2px solid #a56144;outline-offset:2px;}.ds-btn:active:enabled{transform:translateY(1px)}.ds-btn:disabled{opacity:.48;cursor:default}.ds-send{background:#985d47;color:#fffaf4;padding-inline:19px}.ds-send:hover:enabled{background:#7e4735}"
+    },
+    {
+      "name": "Deny",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "Deny rejects one tool call.",
+      "html": "<button type=\"button\" class=\"ds-btn ds-outline\">Deny</button>",
+      "css": ".ds-btn{box-sizing:border-box;display:inline-flex;gap:9px;align-items:center;justify-content:center;min-height:40px;padding:8px 12px;background:none;border:1px solid transparent;border-radius:10px;font:500 15px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;color:#443831;cursor:pointer}.ds-btn:hover:enabled,.ds-btn[aria-pressed=true]{background:var(--hover,#eedfd1)}.ds-btn:focus-visible{outline:2px solid #a56144;outline-offset:2px;}.ds-btn:active:enabled{transform:translateY(1px)}.ds-btn:disabled{opacity:.48;cursor:default}.ds-outline{border-color:#d9c8b9}"
+    },
+    {
+      "name": "Stop",
+      "kind": "button",
+      "refersTo": "button-stop",
+      "description": "Stop cancels a reply.",
+      "html": "<button type=\"button\" class=\"ds-btn ds-stop\"><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\" width=\"19\" height=\"19\" fill=\"currentColor\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2Z\"/></svg> Stop</button>",
+      "css": ".ds-btn{box-sizing:border-box;display:inline-flex;gap:9px;align-items:center;justify-content:center;min-height:40px;padding:8px 12px;background:none;border:1px solid transparent;border-radius:10px;font:500 15px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;color:#443831;cursor:pointer}.ds-btn:hover:enabled,.ds-btn[aria-pressed=true]{background:var(--hover,#eedfd1)}.ds-btn:focus-visible{outline:2px solid #a56144;outline-offset:2px;}.ds-btn:active:enabled{transform:translateY(1px)}.ds-btn:disabled{opacity:.48;cursor:default}.ds-stop{border-color:#d9c8b9;color:#8a392b}"
+    },
+    {
+      "name": "Tools",
+      "kind": "button",
+      "refersTo": "button-tools",
+      "description": "Tools opens the list of skills and MCP servers.",
+      "html": "<button type=\"button\" class=\"ds-btn ds-tools\" aria-pressed=\"false\"><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\" width=\"19\" height=\"19\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 6h18M3 12h12M3 18h16\"/></svg> Tools</button>",
+      "css": ".ds-btn{box-sizing:border-box;display:inline-flex;gap:9px;align-items:center;justify-content:center;min-height:40px;padding:8px 12px;background:none;border:1px solid transparent;border-radius:10px;font:500 15px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;color:#443831;cursor:pointer}.ds-btn:hover:enabled,.ds-btn[aria-pressed=true]{background:var(--hover,#eedfd1)}.ds-btn:focus-visible{outline:2px solid #a56144;outline-offset:2px;}.ds-btn:active:enabled{transform:translateY(1px)}.ds-btn:disabled{opacity:.48;cursor:default}.ds-tools{color:var(--muted,#746459)}"
+    },
+    {
+      "name": "Model",
+      "kind": "input",
+      "refersTo": "field",
+      "description": "The model field shows the current choice.",
+      "html": "<label class=\"ds-label\">Model<input class=\"ds-field\" type=\"text\"></label>",
+      "css": ".ds-label{display:block;font:16px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;color:#443831;font-weight:550;font-size:14px}.ds-field{box-sizing:border-box;display:block;margin-top:6px;padding:10px 12px;width:100%;border-radius:9px;border:1px solid #d8c4b4;background:var(--paper,#fffaf4);font:16px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;color:#443831;}.ds-field:focus-visible{outline:2px solid #a56144;outline-offset:2px;}"
+    },
+    {
+      "name": "Tool approval",
+      "kind": "nav",
+      "refersTo": "navigation",
+      "description": "The row shows the current approval rule.",
+      "html": "<button class=\"ds-btn ds-line\" type=\"button\"><span>Tool approval<small class=\"ds-info\">Ask every time</small></span><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\" width=\"19\" height=\"19\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M9 18l6-6-6-6\"/></svg></button>",
+      "css": ".ds-btn{box-sizing:border-box;display:inline-flex;gap:9px;align-items:center;justify-content:center;min-height:40px;padding:8px 12px;background:none;border:1px solid transparent;border-radius:10px;font:500 15px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;color:#443831;cursor:pointer}.ds-btn:hover:enabled,.ds-btn[aria-pressed=true]{background:var(--hover,#eedfd1)}.ds-btn:focus-visible{outline:2px solid #a56144;outline-offset:2px;}.ds-btn:active:enabled{transform:translateY(1px)}.ds-btn:disabled{opacity:.48;cursor:default}.ds-line{width:100%;min-height:52px;justify-content:space-between;gap:12px;text-align:left;border-radius:0;border-bottom:1px solid var(--line,#e4d6c7);padding:13px 3px;font-size:16px}.ds-info{display:block;color:var(--muted,#746459);font-weight:400;font-size:14px;margin-top:4px}.ds-line svg{opacity:.7}"
+    },
+    {
+      "name": "Message",
+      "kind": "custom",
+      "refersTo": "message",
+      "description": "The speaker name precedes the message.",
+      "html": "<article class=\"ds-message\"><b>Mira</b><p class=\"ds-prose\">Where did we leave off?</p></article>",
+      "css": ".ds-message{font:16px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;color:#443831;color:var(--clay,#844936);background:#fcf7ef}.ds-prose{font:clamp(16px,var(--size,19px),32px)/1.56 Georgia,serif;margin:6px 0 0;color:#42372f;overflow-wrap:anywhere;white-space:pre-wrap}@media(max-width:520px){.ds-prose{line-height:1.47}}"
+    },
+    {
+      "name": "Composer",
+      "kind": "custom",
+      "refersTo": "composer",
+      "description": "The composer keeps Tools and Send below the draft.",
+      "html": "<div class=\"ds-frame\"><textarea class=\"ds-draft\" aria-label=\"Message\" rows=\"1\">Let’s check the map.</textarea><div class=\"ds-row\"><button type=\"button\" class=\"ds-btn ds-tools\" aria-pressed=\"false\"><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\" width=\"19\" height=\"19\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 6h18M3 12h12M3 18h16\"/></svg> Tools</button><button type=\"button\" class=\"ds-btn ds-send\">Send <svg aria-hidden=\"true\" viewBox=\"0 0 24 24\" width=\"19\" height=\"19\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 19V5M5 12l7-7 7 7\"/></svg></button></div></div>",
+      "css": ".ds-frame{font:16px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;color:#443831;background:var(--paper,#fffaf4);border:1px solid #d7c2b0;border-radius:17px;box-shadow:0 3px 10px #69452e08;padding:12px}.ds-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px}.ds-btn{box-sizing:border-box;display:inline-flex;gap:9px;align-items:center;justify-content:center;min-height:40px;padding:8px 12px;background:none;border:1px solid transparent;border-radius:10px;font:500 15px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;color:#443831;cursor:pointer}.ds-btn:hover:enabled,.ds-btn[aria-pressed=true]{background:var(--hover,#eedfd1)}.ds-btn:focus-visible{outline:2px solid #a56144;outline-offset:2px;}.ds-btn:active:enabled{transform:translateY(1px)}.ds-btn:disabled{opacity:.48;cursor:default}.ds-tools{color:var(--muted,#746459)}.ds-send{background:#985d47;color:#fffaf4;padding-inline:19px}.ds-send:hover:enabled{background:#7e4735}.ds-frame:focus-within{border-color:#b18268}.ds-draft{box-sizing:border-box;display:block;width:100%;resize:none;border:0;padding:5px 8px 12px;max-height:24dvh;background:var(--paper,#fffaf4);font:16px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;color:#443831;font-size:17px}.ds-draft:focus-visible{outline:none}@media(max-width:800px){.ds-frame{padding:8px}}"
+    },
+    {
+      "name": "Tool approval request",
+      "kind": "card",
+      "refersTo": "approval",
+      "description": "The user decides on one tool call.",
+      "html": "<div class=\"ds-frame\" role=\"region\" aria-label=\"Tool approval\"><b>Can Mira use this tool?</b><pre class=\"ds-code\">read_skill</pre><small class=\"ds-pending\">1 pending · This decision applies to one call.</small><div class=\"ds-row\"><button type=\"button\" class=\"ds-btn ds-outline\">Deny</button><button type=\"button\" class=\"ds-btn ds-send\">Allow once</button></div></div>",
+      "css": ".ds-frame{font:16px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;color:#443831;background:var(--paper,#fffaf4);border:1px solid #d7c2b0;border-radius:17px;box-shadow:0 3px 10px #69452e08;padding:12px}.ds-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px}.ds-btn{box-sizing:border-box;display:inline-flex;gap:9px;align-items:center;justify-content:center;min-height:40px;padding:8px 12px;background:none;border:1px solid transparent;border-radius:10px;font:500 15px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;color:#443831;cursor:pointer}.ds-btn:hover:enabled,.ds-btn[aria-pressed=true]{background:var(--hover,#eedfd1)}.ds-btn:focus-visible{outline:2px solid #a56144;outline-offset:2px;}.ds-btn:active:enabled{transform:translateY(1px)}.ds-btn:disabled{opacity:.48;cursor:default}.ds-outline{border-color:#d9c8b9}.ds-send{background:#985d47;color:#fffaf4;padding-inline:19px}.ds-send:hover:enabled{background:#7e4735}.ds-frame{padding:16px;max-height:32dvh;overflow:auto}.ds-code{background:#efe3d6;border-radius:8px;padding:14px;font:14px/1.55 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}.ds-pending{color:var(--muted,#746459);font-size:14px}.ds-row{justify-content:flex-end;margin-top:8px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The open page",
+    "overview": "The transcript reads like a page of dialogue. Both speakers use the same left margin. Names and small portraits identify each speaker.\n\nThe composer stays below the transcript. One Tools button opens the panel for Skills and MCP servers.",
+    "keyCharacteristics": [
+      "Warm ivory background",
+      "Serif messages and sans serif controls",
+      "One composer with Tools and Send"
+    ],
+    "rules": [
+      {
+        "name": "The Speaker Rule",
+        "body": "Each message names its speaker. Color reinforces the name.",
+        "section": "colors"
+      }
+    ],
+    "dos": [
+      "Do keep the transcript and composer on the same center line.",
+      "Do show MCP server status in text."
+    ],
+    "donts": [
+      "Don't use color alone to identify a speaker.",
+      "Don't put each message in a separate box."
+    ]
+  }
+}

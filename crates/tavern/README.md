@@ -30,6 +30,12 @@ An extension changes only the application appearance.
 The `prompts` module supplies the `prompt.contributions` and `prompt.edits` factories for installed plugins.
 
 
+## Local daemon
+
+The [daemon](../../docs/web.md) uses `Application::proposed_setting` to validate a session override before adoption.
+The skill catalog uses the same folder order as `read_skill`.
+The MCP test opens one connection and reads tool definitions. It runs no tool.
+
 ## Agent and tools
 
 Each tool plugin registers a `ToolSet` as a `tools.NAME/1` service.

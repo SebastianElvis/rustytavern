@@ -132,6 +132,8 @@ impl EventSink {
 
 /// The handle cancels unfinished work when its owner drops it.
 pub struct GenerationHandle {
+    /// A new submission owns the writer. A repeated submission only observes it.
+    pub created: bool,
     pub generation_id: String,
     pub events: mpsc::Receiver<RuntimeEvent>,
     /// The approver answers the `tool_approval` events of this generation.
@@ -696,6 +698,7 @@ impl Runtime {
             .await?;
         let cancellation = CancellationToken::new();
         let (sender, receiver) = mpsc::channel(64);
+        let created = preparation.created;
         let generation_id = preparation.generation.id.clone();
         let token = cancellation.clone();
         let approver = policy::Approver::default();
@@ -717,6 +720,7 @@ impl Runtime {
                 .await
         });
         Ok(GenerationHandle {
+            created,
             generation_id,
             events: receiver,
             approver,

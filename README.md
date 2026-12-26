@@ -3,8 +3,9 @@
 [![CI](https://github.com/SebastianElvis/rustytavern/actions/workflows/ci.yml/badge.svg)](https://github.com/SebastianElvis/rustytavern/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-RustyTavern is a terminal app and Rust library for persistent character conversations.
-It runs on your computer. It has no web server and no web frontend.
+RustyTavern supports persistent character conversations on your computer.
+The terminal and [browser](docs/web.md) use the same local Rust daemon.
+The daemon runs the RustyTavern library.
 
 > [!WARNING]
 > RustyTavern is alpha software. The data formats and the plugin API can change in any release.
@@ -27,28 +28,32 @@ The [compatibility guide](docs/compatibility.md) lists the supported formats and
 
 ## Install
 
-RustyTavern requires Rust 1.99 or later.
+The local build requires Rust 1.99 or later, Node.js 24 or later and npm.
+Run these commands from the repository root on macOS or Linux.
 
 ```sh
-cargo install --locked --git https://github.com/SebastianElvis/rustytavern rustytavern-cli
+./scripts/build-local.sh
+export PATH="$PWD/target/debug:$PATH"
 ```
 
-The command installs the `rustytavern` binary.
+The script builds two binaries and the web app.
+The local build and the release archives include the following aliases.
 
-Prebuilt binaries for macOS and Linux will be published with the first GitHub release. Windows binaries are not available yet.
+| Binary | Alias | Purpose |
+| --- | --- | --- |
+| `rustytavernd` | `rtd` | The daemon serves the browser and the HTTP API on this computer. |
+| `rustytavern-cli` | `rtcli` | The CLI runs the terminal and script commands. The `rustytavern` alias supports existing scripts. |
+
+A Rust-only build uses `cargo build --locked -p rustytavern-cli`.
+It creates both binaries. The browser also needs the web build.
 
 ## Quick start
 
-1. Start the terminal app:
-
-   ```sh
-   rustytavern
-   ```
-
-2. Paste an API key in the provider menu. The menu opens on the first start.
-3. Type `/character` to import a card. Type `/new` to start a chat.
-
-Other useful commands:
+- Run `rtcli web` to open the browser. Connect a provider. Import a character or try Mira. Create a persona.
+- Run `rtcli` to open the terminal. Use `/provider`, `/character` and `/new` to set up a chat.
+- The CLI starts the daemon if necessary. The daemon stays active after the CLI exits.
+- Run `rtd --open` to start the daemon in the foreground and open the browser.
+- Run `rtcli stop` to stop the daemon.
 
 | Command | Action |
 | --- | --- |
@@ -95,7 +100,7 @@ The tests use local model endpoints. The tests do not need an API key.
 | [Product roadmap](docs/product.md) | Target features and current support. |
 | [Compatibility guide](docs/compatibility.md) | Formats, providers, and reference comparisons. |
 
-The workspace has five crates:
+The workspace contains six Rust crates.
 
 | Crate | Role |
 | --- | --- |
@@ -103,6 +108,7 @@ The workspace has five crates:
 | [`rustytavern-session`](crates/session/README.md) | Sessions, prompt compilation, and SQLite storage. |
 | [`rustytavern-runtime`](crates/runtime/README.md) | Providers, the agent runtime, and plugin contracts. |
 | [`rustytavern`](crates/tavern/README.md) | The assembled library and the essential plugins. |
+| [`rustytavern-server`](crates/server/README.md) | The local HTTP API and browser server. |
 | [`rustytavern-cli`](crates/cli/README.md) | The terminal app and the script interface. |
 
 ## Contributing

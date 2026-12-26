@@ -23,13 +23,7 @@ const MAX_SKILL_BYTES: usize = 256 * 1024;
 /// The `paths` configuration lists the directories that hold skill directories.
 pub(crate) fn activate(context: &mut PluginContext, configuration: &Value) -> Result<()> {
     context.authorize("skills.read")?;
-    let mut skills = Skills(BTreeMap::new());
-    for path in configuration["paths"].as_array().into_iter().flatten() {
-        let path = path
-            .as_str()
-            .ok_or_else(|| Error::new("configuration", "Each skill path must be text."))?;
-        skills.load(Path::new(path))?;
-    }
+    let skills = Skills::discover(configuration)?;
     let mut tools: ToolSet = Vec::new();
     if !skills.0.is_empty() {
         context.contribute(Contribution {
@@ -50,6 +44,17 @@ pub(crate) fn activate(context: &mut PluginContext, configuration: &Value) -> Re
 /// Each skill uses the Agent Skills layout: `skills/<name>/SKILL.md`.
 struct Skills(BTreeMap<String, (String, std::path::PathBuf)>);
 impl Skills {
+    fn discover(configuration: &Value) -> Result<Self> {
+        let mut skills = Skills(BTreeMap::new());
+        for path in configuration["paths"].as_array().into_iter().flatten() {
+            let path = path
+                .as_str()
+                .ok_or_else(|| Error::new("configuration", "Each skill path must be text."))?;
+            skills.load(Path::new(path))?;
+        }
+        Ok(skills)
+    }
+
     /// The method adds the skills under one root. An earlier root keeps a duplicate name.
     fn load(&mut self, root: &Path) -> Result<()> {
         let skills = &mut self.0;
@@ -119,4 +124,17 @@ impl AgentTool for Skills {
         let bytes = bounded_read(&checked_file(directory, path)?, MAX_SKILL_BYTES)?;
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
+}
+
+pub fn skill_catalog(configuration: &Value, name: Option<&str>) -> Result<Value> {
+    let skills = Skills::discover(configuration)?;
+    if let Some(name) = name {
+        let (_, dir) = skills
+            .0
+            .get(name)
+            .ok_or_else(|| Error::new("not_found", "The skill does not exist."))?;
+        let bytes = bounded_read(&checked_file(dir, "SKILL.md")?, MAX_SKILL_BYTES)?;
+        return Ok(json!({"name":name,"text":String::from_utf8_lossy(&bytes)}));
+    }
+    Ok(Value::Array(skills.0.iter().map(|(name,(description,dir))|json!({"name":name,"description":description,"folder":dir.parent().and_then(Path::file_name).and_then(|v|v.to_str())})).collect()))
 }

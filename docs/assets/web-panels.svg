@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="848" height="690" viewBox="0 0 848 690" role="img" aria-labelledby="title desc">
+  <title id="title">Chat settings and tool approval</title>
+  <desc id="desc">The first view shows a model change for one chat. The second view shows a request to read a web page in a narrow window.</desc>
+  <style>
+    text { font: 15px 'Helvetica Neue', Arial, sans-serif; fill: #473930 }
+    .title { font-size: 19px; font-weight: bold }
+    .label { font-weight: bold }
+    .muted { fill: #766559; font-size: 14px }
+    .accent { fill: #854d3d }
+    .primary { fill: #fffaf4; font-weight: bold }
+    .icon { fill: none; stroke: #776358; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+    .field { fill: #fffaf4; stroke: #c8b3a3 }
+    .line { stroke: #e5d8c9 }
+    .body { font: 18px Georgia, serif }
+  </style>
+  <rect width="848" height="690" fill="#ddcfc2"/>
+  <g transform="translate(16 16)">
+    <rect width="408" height="658" fill="#fcf7ef"/>
+    <path class="icon" d="M29 23L21 31L29 39M371 25L383 37M383 25L371 37"/>
+    <text x="48" y="37" class="title">Chat settings</text>
+    <path class="line" d="M0 62H408M0 576H408"/>
+    <text x="24" y="104" class="title">Model</text>
+    <text x="24" y="132" class="muted">This change affects only “The last lantern”.</text>
+    <text x="24" y="184" class="label">Provider</text>
+    <rect x="24" y="198" width="360" height="46" class="field" rx="8"/>
+    <text x="40" y="226">OpenAI</text>
+    <path class="icon" d="M348 218L354 224L360 218"/>
+    <text x="24" y="280" class="label">Model</text>
+    <rect x="24" y="294" width="360" height="46" rx="8" fill="#fffaf4" stroke="#854d3d" stroke-width="2"/>
+    <text x="40" y="322">GPT-4.1</text>
+    <path class="icon" d="M348 314L354 320L360 314"/>
+    <path class="line" d="M24 379H384M24 435H384"/>
+    <text x="24" y="412">Token limits</text><text x="209" y="412" class="muted">Provider defaults</text>
+    <path class="icon" d="M367 402L372 407L367 412"/>
+    <text x="24" y="486" class="label">Change for the next reply</text>
+    <text x="24" y="522" class="muted">GPT-4.1 mini</text>
+    <path class="icon" d="M122 517H140M135 512L140 517L135 522"/>
+    <text x="156" y="522" class="accent label">GPT-4.1</text>
+    <text x="24" y="549" class="muted">The chat keeps all earlier replies.</text>
+    <text x="48" y="623" class="label">Cancel</text>
+    <rect x="184" y="594" width="200" height="46" rx="9" fill="#995f4a"/>
+    <text x="284" y="623" text-anchor="middle" class="primary">Apply to this chat</text>
+  </g>
+  <g transform="translate(442 16)">
+    <rect width="390" height="658" fill="#fcf7ef"/>
+    <path d="M0 62H390" class="line"/>
+    <path class="icon" d="M19 25H37M19 31H37M19 37H37M343 26H347M352 26H361M343 36H352M357 36H361"/>
+    <circle cx="349" cy="26" r="2.5" class="icon"/><circle cx="355" cy="36" r="2.5" class="icon"/>
+    <text x="56" y="27" class="label">The last lantern</text>
+    <text x="56" y="47" class="muted">Mira  ·  GPT-4.1 mini</text>
+    <text x="20" y="101" class="label" style="fill:#57684f">Rowan</text>
+    <text x="84" y="101" class="muted">You</text>
+    <text x="20" y="131" class="body">“Can you check the harbor log</text>
+    <text x="20" y="158" class="body">for the name of the boat?”</text>
+    <text x="20" y="208" class="label accent">Mira</text>
+    <text x="20" y="238" class="body">“I can check the morning entries.”</text>
+    <rect x="18" y="265" width="354" height="227" rx="12" fill="#f7ebdb" stroke="#caa891"/>
+    <text x="36" y="299" class="label" style="font-size:17px">Can Mira read this page?</text>
+    <text x="36" y="329" class="muted">The web_fetch tool requests this address.</text>
+    <text x="36" y="358" style="font:14px Menlo,monospace">https://example.org/harbor/log</text>
+    <text x="36" y="398" class="muted">Mira needs your permission for this call.</text>
+    <rect x="36" y="425" width="139" height="46" rx="8" stroke="#ac8b79" fill="none"/>
+    <text x="105" y="454" text-anchor="middle" class="label">Deny</text>
+    <rect x="189" y="425" width="165" height="46" rx="8" fill="#995f4a"/>
+    <text x="271" y="454" text-anchor="middle" class="primary">Allow once</text>
+    <rect x="16" y="542" width="358" height="100" class="field" rx="12"/>
+    <text x="34" y="575" class="muted">Mira needs your decision.</text>
+    <path class="icon" d="M35 603H51M35 609H51M35 615H45"/>
+    <text x="64" y="615" class="muted">Tools</text>
+    <rect x="266" y="588" width="94" height="44" rx="8" fill="#ecdfd0"/>
+    <rect x="282" y="605" width="10" height="10" rx="2" fill="#473930"/>
+    <text x="303" y="615" class="label">Stop</text>
+  </g>
+</svg>

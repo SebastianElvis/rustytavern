@@ -6,6 +6,7 @@ The crate defines shared values, errors, and the character card and worldbook fo
 
 - The crate root exports `Error`, `Result`, `Artifact`, `Provenance`, `Persona`, `Role`, `Message`, `digest`, and clock helpers.
 - The `card` module exports `Card`, `CardDecoder`, `CcDecoder`, typed character records, typed worldbook records, and format diagnostics.
+- `Card::portrait` reads the original PNG or an embedded icon for both clients.
 
 ## Design
 
