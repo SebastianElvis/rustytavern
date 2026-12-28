@@ -486,3 +486,69 @@ fn regeneration_preserves_alternatives_and_edits_preserve_the_old_branch() {
         serde_json::to_value(store.export_session(&session.id, true).unwrap()).unwrap();
     assert_eq!(export["schema_version"], 4);
 }
+
+#[test]
+fn timed_lore_follows_the_branch_and_enters_the_chat_at_depth() {
+    let mut document = card().document;
+    let book = json!({"scan_depth":1,"entries":[{
+        "keys":["beacon"],"content":"Light the beacon.","position":"before_char",
+        "extensions":{"position":4,"role":0,"depth":1,"probability":100,"selectiveLogic":0,
+            "delay":0,"sticky":2,"cooldown":2}
+    }]});
+    document["data"]["character_book"] = book.clone();
+    let imported = Card::import(&serde_json::to_vec(&document).unwrap()).unwrap();
+    imported.ensure_compatible(false).unwrap();
+    let messages = ["beacon", "sea", "beacon", "beacon", "beacon"].map(String::from);
+    for (i, expected) in [true, true, false, false, true].into_iter().enumerate() {
+        assert_eq!(
+            !prompt::matching_lore(&book, &messages[..=i], "Lumen", "Alex").is_empty(),
+            expected
+        );
+    }
+    let plan = prompt::compile(&PromptInput {
+        card: &imported,
+        persona: &persona(),
+        history: &[],
+        message: "beacon",
+        options: &PromptOptions::default(),
+        accept_reduced: false,
+        counter: &ConservativeCounter,
+    })
+    .unwrap();
+    assert!(
+        plan.sections
+            .windows(2)
+            .any(|pair| pair[0].id == "lore:0" && pair[1].id == "current_user")
+    );
+    document["data"]["character_book"]["entries"][0]["extensions"]["probability"] = json!(50);
+    let unsupported = Card::import(&serde_json::to_vec(&document).unwrap()).unwrap();
+    assert_eq!(
+        unsupported.ensure_compatible(false).unwrap_err().code,
+        "unsupported_behavior"
+    );
+}
+
+#[test]
+fn the_library_keeps_chat_revisions_and_deletes_unused_cards() {
+    let store = SqliteStore::memory().unwrap();
+    let chat = session(&store);
+    let original = card();
+    let mut document = original.document.clone();
+    document["data"]["name"] = json!("Keeper");
+    let changed = Card::import(&original.export_edited(&document).unwrap()).unwrap();
+    store.replace_card(&original.id, Some(&changed)).unwrap();
+    assert!(store.replace_card(&original.id, None).is_err());
+    assert_eq!(store.list("card").unwrap()[0]["id"], changed.id);
+    store.replace_card(&changed.id, None).unwrap();
+    assert!(store.card(&changed.id).is_err());
+    assert!(store.list("card").unwrap().is_empty());
+    assert_eq!(store.removed_cards().unwrap()[0]["id"], original.id);
+    store
+        .export_session(&chat.id, false)
+        .unwrap()
+        .validate()
+        .unwrap();
+    store.save_card(&original).unwrap();
+    assert!(store.removed_cards().unwrap().is_empty());
+    assert_eq!(store.list("card").unwrap().len(), 1);
+}

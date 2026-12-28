@@ -52,6 +52,7 @@ pub enum EntryId {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct BookEntry {
+    #[serde(default)]
     pub keys: Vec<String>,
     pub content: String,
     #[serde(default)]

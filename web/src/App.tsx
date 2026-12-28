@@ -1,8 +1,12 @@
-import { useEffect, useState, useRef, useLayoutEffect } from "react"
+import { Children, memo, useEffect, useState, useRef, useLayoutEffect } from "react"
 import { createRoot } from "react-dom/client"
 import Markdown from "react-markdown"
+import remarkGfm from "remark-gfm"
+import { remarkHighlightMark } from "remark-highlight-mark"
+import rehypeHighlight from "rehype-highlight"
 import {
   BookUser,
+  Cpu,
   Library,
   Search,
   Settings,
@@ -28,6 +32,7 @@ import {
 import {
   request,
   type Card,
+  type Failure,
   type Home,
   type Page,
   type Data,
@@ -62,7 +67,63 @@ function Brand() {
   )
 }
 const portraits = new Map<string, { users: number; image: Promise<string> }>()
-export function Portrait({ name, user = false, card }: { name: string; user?: boolean; card?: Card }) {
+export const Prose = memo(function Prose({ text }: { text: string }) {
+  return (
+    <div className="prose">
+      <Markdown
+        remarkPlugins={[remarkGfm, remarkHighlightMark]}
+        remarkRehypeOptions={{
+          handlers: {
+            highlight: (state, node) => ({
+              type: "element",
+              tagName: "mark",
+              properties: {},
+              children: state.all(node),
+            }),
+          },
+        }}
+        rehypePlugins={[rehypeHighlight]}
+        components={{
+          p: ({ children }) => (
+            <p>
+              {Children.map(children, (child) =>
+                typeof child === "string"
+                  ? child.split(/("[^"\n]+"|“[^”\n]+”|「[^」\n]+」)/u).map((part, i) =>
+                      i % 2 ? (
+                        <span className="dialogue" key={i}>
+                          {part}
+                        </span>
+                      ) : (
+                        part
+                      ),
+                    )
+                  : child,
+              )}
+            </p>
+          ),
+          img: ({ alt }) => <span>{alt}</span>,
+          a: ({ href, children }) => (
+            <a href={href} target="_blank" rel="noreferrer">
+              {children}
+            </a>
+          ),
+        }}
+      >
+        {text}
+      </Markdown>
+    </div>
+  )
+})
+
+export function Portrait({
+  name,
+  user = false,
+  card,
+}: {
+  name: string
+  user?: boolean
+  card?: Pick<Card, "id" | "format">
+}) {
   const [src, setSrc] = useState("")
   useEffect(() => {
     setSrc("")
@@ -95,12 +156,7 @@ export function Portrait({ name, user = false, card }: { name: string; user?: bo
       ? "mira"
       : ["sun", "moon", "mira"][name.length % 3]
   return (
-    <img
-      className="portrait"
-      alt=""
-      src={src || "/assets/" + art + ".svg"}
-      onError={() => setSrc("")}
-    />
+    <img className="portrait" alt="" src={src || "/assets/" + art + ".svg"} onError={() => setSrc("")} />
   )
 }
 const shortcuts = [
@@ -115,7 +171,8 @@ const shortcuts = [
   "Continue",
   "Write as me",
   "Regenerate",
-  "Settings",
+  "Chat settings",
+  "App settings",
 ]
 for (const key of ["size", "space"]) {
   const value = localStorage.getItem(key)
@@ -138,6 +195,34 @@ function approvalQuestion(name: string, call: string) {
   }
   const [server, operation] = tool.split("__", 2)
   return "Can " + name + " run " + (operation ? operation + " on " + server : tool) + "?"
+}
+export function FailureMessage({ error }: { error: Failure }) {
+  const hints: Record<string, string> = {
+    provider_auth: "The provider rejected the API key. Check the provider type and key.",
+    provider_credit: "The provider requires more credit.",
+    provider_rate_limit: "The provider limits the request rate. Try again later.",
+    provider_transport: "Check the endpoint and the network connection.",
+    provider_http: "Check the API path and the model ID.",
+    invalid_provider_stream: "The response does not match the selected provider protocol.",
+    unsupported_behavior: "Open the card diagnostics to see the unsupported rules.",
+    invalid_input: "Check the required fields and their values.",
+    stale_settings: "The app detected a newer version of the settings.",
+  }
+  const detail = error.detail ?? hints[error.code ?? ""]
+  return (
+    <>
+      {error.message}
+      {(detail || error.code || error.status) && (
+        <details>
+          <summary>Show details</summary>
+          {detail && <div>{detail}</div>}
+          <code>
+            {[error.code, error.status && "Local HTTP " + error.status].filter(Boolean).join(" · ")}
+          </code>
+        </details>
+      )}
+    </>
+  )
 }
 function MediaResult({ job, setJob }: { job: Data; setJob: (job: Data) => void }) {
   const [url, setUrl] = useState("")
@@ -267,7 +352,7 @@ function MediaResult({ job, setJob }: { job: Data; setJob: (job: Data) => void }
 function App() {
   const [home, setHome] = useState<Home>(),
     [page, setPage] = useState<Page>(),
-    [offline, setOffline] = useState("")
+    [offline, setOffline] = useState<Failure>()
   const [screens, setScreens] = useState<Screen[]>([]),
     [rail, setRail] = useState(false),
     [search, setSearch] = useState(false),
@@ -275,11 +360,11 @@ function App() {
   const [draft, setDraft] = useState(""),
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState(""),
-    [error, setError] = useState("")
+    [error, setError] = useState<Failure>()
   const [run, setRun] = useState(""),
     [reply, setReply] = useState(""),
     [pending, setPending] = useState<string[][]>([]),
-    [steps, setSteps] = useState<string[]>([])
+    [steps, setSteps] = useState<{ items: string[]; updates: number; partial: boolean }>()
   const [away, setAway] = useState(false),
     [verbose, setVerbose] = useState(false)
   const scroll = useRef<HTMLDivElement>(null),
@@ -301,17 +386,19 @@ function App() {
     messages = page?.messages ?? [],
     last = messages.at(-1)
   const writingAsUser = page?.last?.mode === "impersonate"
-  const character = (cid: string) => home?.cards.find((c) => c.id === cid)?.name || "Character"
+  const cardFor = (cid?: string) =>
+    home?.cards.find((c) => c.id === cid) ?? home?.removed_cards?.find((c) => c.id === cid)
+  const character = (cid: string) => cardFor(cid)?.name || "Character"
   const name = character(chat?.character_id ?? ""),
     persona = home?.personas.find((p) => p.id === chat?.persona_id)?.name ?? "You"
   const open = (title: string, data: Data = {}) => {
     if (!screen) opener.current = document.activeElement as HTMLElement
     setRail(false)
-    setError("")
+    setError(undefined)
     setScreens((s) => (s.at(-1)?.title === title ? s : [...s, { title, data }]))
   }
   function close(all = false) {
-    setError("")
+    setError(undefined)
     setScreens((s) => (all ? [] : s.slice(0, -1)))
     if (all || screens.length <= 1)
       requestAnimationFrame(() =>
@@ -323,13 +410,13 @@ function App() {
     setTimeout(() => setNotice((t) => (t === text ? "" : t)), 3200)
   }
   function fail(e: unknown) {
-    if (!sessionStorage.getItem("access")) setOffline("The connection expired.")
-    setError(e instanceof Error ? e.message : "The operation failed.")
+    if (!sessionStorage.getItem("access")) setOffline(Error("The connection expired."))
+    setError(e instanceof Error ? e : Error("The operation failed."))
   }
   async function act(fn: () => Promise<unknown>) {
     if (busy) return
     setBusy(true)
-    setError("")
+    setError(undefined)
     try {
       await fn()
     } catch (e) {
@@ -356,8 +443,8 @@ function App() {
     setReply("")
     setRun("")
     setPending([])
-    setSteps([])
-    setError("")
+    setSteps(undefined)
+    setError(undefined)
     follow.current = true
     setAway(false)
     if (session) {
@@ -386,7 +473,7 @@ function App() {
         }
         if (h.sessions.length) await choose(h.sessions[0].id)
       })
-      .catch((e) => setOffline(e.message))
+      .catch((e) => setOffline(e))
   }, [])
   useEffect(() => {
     function focus() {
@@ -409,36 +496,51 @@ function App() {
     if (!run || !id) return
     const controller = new AbortController(),
       signal = controller.signal
-    let gap = false
-    setReply("")
-    setPending([])
-    setSteps([])
+    const path = "generations/" + run
     async function listen() {
-      const path = "generations/" + run
+      const items: string[] = [],
+        tools: number[] = []
+      let gap = false,
+        partial = false,
+        thinking = false,
+        updates = 0
+      setReply("")
+      setPending([])
+      setSteps(undefined)
       try {
         const initial = await call(path, undefined, signal)
         if (signal.aborted) return
         setPending(initial.pending ?? [])
         await events(
           path,
-          (v) => {
-            if (v.type === "gap" || v.missed_events) gap = true
-            if (v.type === "text_delta" && !gap) setReply((t) => t + v.text)
-            if (v.type === "draft_reset") {
-              gap = false
-              setReply(v.text)
+          ({ type, text, missed_events }) => {
+            if (signal.aborted) return
+            const missed = type === "gap" || missed_events
+            if (missed) {
+              gap = partial = true
+              thinking = false
+              tools.length = 0
             }
-            if (v.type === "tool_approval")
+            if (type === "text_delta" && !gap) setReply((t) => t + text)
+            if (type === "draft_reset") {
+              gap = false
+              setReply(text)
+            }
+            if (type === "tool_approval")
               call(path, undefined, signal)
-                .then((g) => {
-                  if (!signal.aborted) setPending(g.pending ?? [])
-                })
+                .then((g) => !signal.aborted && setPending(g.pending ?? []))
                 .catch(() => {})
-            if (
-              ["tool_call", "tool_result", "thinking", "reasoning_delta", "source"].includes(v.type) &&
-              v.text
-            )
-              setSteps((s) => [...s.slice(-63), v.type.replaceAll("_", " ") + " · " + v.text])
+            const reasoning = type === "reasoning_delta" || type === "thinking"
+            const activity = text && (reasoning || ["tool_call", "tool_result", "source"].includes(type))
+            if (activity) {
+              updates++
+              if (type === "tool_call") tools.push(items.length)
+              if (reasoning && thinking) items[items.length - 1] += text
+              else if (type === "tool_result" && tools.length) items[tools.pop()!] += "\n" + text
+              else items.push((reasoning ? "Thinking" : type.replaceAll("_", " ")) + " · " + text)
+            }
+            if (activity || missed) setSteps({ items: items.slice(), updates, partial })
+            thinking = reasoning && !!text
           },
           signal,
         )
@@ -454,34 +556,23 @@ function App() {
         setReply("")
         setRun("")
         if (g.mode === "impersonate" && g.status === "completed") setDraft(g.draft)
-        if (g.error) setError(g.error.message)
+        if (g.error) setError(g.error)
         await load(id).catch(fail)
-        if (g.status === "completed" && g.mode !== "impersonate") {
-          const memory = await command({ op: "memory", command: { op: "show", session: id } }).catch(
+        if (g.status !== "completed" || g.mode === "impersonate") return
+        const memory = await command({ op: "memory", command: { op: "show", session: id } }).catch(fail)
+        if (memory && memory.due)
+          await command({ op: "memory", command: { op: "update", session: id, if_due: true } }).catch(
             fail,
           )
-          if (memory && memory.due)
-            await command({ op: "memory", command: { op: "update", session: id, if_due: true } }).catch(
-              fail,
-            )
-        }
-      } catch (e) {
-        if (!signal.aborted) {
-          if (!sessionStorage.getItem("access")) {
-            setOffline("The connection expired.")
-            return
-          }
-          setError("The connection stopped. The app will check the saved reply.")
-          setTimeout(() => {
-            if (!signal.aborted) {
-              setError("")
-              setReply("")
-              setSteps([])
-              gap = false
-              listen()
-            }
-          }, 1500)
-        }
+      } catch {
+        if (signal.aborted) return
+        if (!sessionStorage.getItem("access")) return setOffline(Error("The connection expired."))
+        setError(Error("The connection stopped. The app will check the saved reply."))
+        setTimeout(() => {
+          if (signal.aborted) return
+          setError(undefined)
+          listen()
+        }, 1500)
       }
     }
     listen()
@@ -534,7 +625,12 @@ function App() {
       key.current = { text, session: id, id: crypto.randomUUID() }
     const result = await command(
       mode === "chat"
-        ? { op: "chat", session: id, input: { message: text }, idempotency_key: key.current.id }
+        ? {
+            op: "chat",
+            session: id,
+            input: { message: text },
+            idempotency_key: key.current.id,
+          }
         : { op: "session", command: { op: mode, session: id } },
       { expected_version: version },
     )
@@ -558,8 +654,11 @@ function App() {
     open(title)
   }
   async function select(at: string) {
-    await command({ op: "session", command: { op: "branch", session: id, at } })
-    setSteps([])
+    await command({
+      op: "session",
+      command: { op: "branch", session: id, at },
+    })
+    setSteps(undefined)
     await load(id)
   }
   async function earlier() {
@@ -603,11 +702,7 @@ function App() {
       hidden = chat?.hidden.includes(m.id)
     return (
       <article key={m.id} className={m.role}>
-        <Portrait
-          name={speaker}
-          user={self}
-          card={home?.cards.find((v) => v.id === chat?.character_id)}
-        />
+        <Portrait name={speaker} user={self} card={cardFor(chat?.character_id)} />
         <div className="content">
           <div className="byline">
             <b>{speaker}</b>
@@ -623,20 +718,7 @@ function App() {
               </button>
             )}
           </div>
-          <div className="prose">
-            <Markdown
-              components={{
-                img: ({ alt }) => <span>{alt}</span>,
-                a: ({ href, children }) => (
-                  <a href={href} target="_blank" rel="noreferrer">
-                    {children}
-                  </a>
-                ),
-              }}
-            >
-              {m.text}
-            </Markdown>
-          </div>
+          <Prose text={m.text} />
           {m.media?.map((job) => (
             <MediaResult key={job.id} job={job} setJob={updateMedia} />
           ))}
@@ -691,7 +773,9 @@ function App() {
         <Brand />
         {offline ? (
           <>
-            <p role="alert">{offline}</p>
+            <div role="alert">
+              <FailureMessage error={offline} />
+            </div>
             <p>
               Run <code>rtcli web</code> to open a new tab.
             </p>
@@ -723,7 +807,7 @@ function App() {
     <div role="alert" className="alert">
       <TriangleAlert />
       <div>
-        {error}{" "}
+        <FailureMessage error={error} />
         <button
           onClick={() =>
             act(async () => {
@@ -735,16 +819,14 @@ function App() {
           Refresh
         </button>
       </div>
-      <button aria-label="Dismiss" className="icon" onClick={() => setError("")}>
+      <button aria-label="Dismiss" className="icon" onClick={() => setError(undefined)}>
         <X />
       </button>
     </div>
   )
   return (
     <div className={"app " + (rail ? "toggle " : "") + (screen ? "panel-open" : "")}>
-      {rail && (
-        <button className="scrim" aria-label="Close navigation" onClick={() => setRail(false)} />
-      )}
+      {rail && <button className="scrim" aria-label="Close navigation" onClick={() => setRail(false)} />}
       <aside className="rail" inert={narrow && !!screen}>
         <Brand />
         <button className="new" onClick={() => open(next)}>
@@ -754,6 +836,10 @@ function App() {
         <button onClick={() => open("Characters")}>
           <BookUser />
           Characters
+        </button>
+        <button onClick={() => open("Models")} aria-pressed={screen?.title === "Models"}>
+          <Cpu />
+          Models
         </button>
         <button onClick={() => open("Library")}>
           <Library />
@@ -784,17 +870,12 @@ function App() {
         <nav>
           {home.sessions
             .filter((c) =>
-              ((c.title ?? "") + character(c.character_id))
-                .toLowerCase()
-                .includes(filter.toLowerCase()),
+              ((c.title ?? "") + character(c.character_id)).toLowerCase().includes(filter.toLowerCase()),
             )
             .map((c) => (
               <div className={"recent " + (c.id === id ? "selected" : "")} key={c.id}>
                 <button onClick={() => act(() => choose(c.id))}>
-                  <Portrait
-                    name={character(c.character_id)}
-                    card={home.cards.find((v) => v.id === c.character_id)}
-                  />
+                  <Portrait name={character(c.character_id)} card={cardFor(c.character_id)} />
                   <span>
                     <b>{c.title || character(c.character_id)}</b>
                     <small>{c.title ? character(c.character_id) : c.model}</small>
@@ -820,7 +901,10 @@ function App() {
                 act(async () => {
                   const data = await call<Home>("bootstrap?offset=" + home.sessions.length)
                   if (!data.sessions.length) flash("You reached the first chat.")
-                  setHome({ ...home, sessions: [...home.sessions, ...data.sessions] })
+                  setHome({
+                    ...home,
+                    sessions: [...home.sessions, ...data.sessions],
+                  })
                 })
               }
             >
@@ -829,9 +913,9 @@ function App() {
           )}
           {!home.sessions.length && <p className="muted">Your chats will appear here.</p>}
         </nav>
-        <button className="settings" onClick={() => open("Settings")}>
+        <button className="settings" onClick={() => open("App settings")}>
           <Settings />
-          Settings
+          App settings
         </button>
       </aside>
       <main inert={narrow && !!(screen || rail)}>
@@ -855,26 +939,24 @@ function App() {
                 <span>{chat.model}</span>
                 <ChevronDown />
               </button>
-              <button
-                className="outline"
-                aria-label="Chat settings"
-                onClick={() => open("Chat settings")}
-              >
-                <SlidersHorizontal />
-                <span>Chat settings</span>
-              </button>
-              <button className="icon" aria-label="More actions" onClick={() => open("Chat actions")}>
-                <Ellipsis />
-              </button>
             </>
           ) : (
-            <>
-              <div className="title">New chat</div>
-              <button onClick={() => open("Settings")}>
-                <Settings />
-                Settings
-              </button>
-            </>
+            <div className="title">New chat</div>
+          )}
+          <button
+            className="outline"
+            aria-label="Chat settings"
+            disabled={!chat}
+            title={chat ? "Chat settings" : "Open a chat to change its settings."}
+            onClick={() => open("Chat settings")}
+          >
+            <SlidersHorizontal />
+            <span>Chat settings</span>
+          </button>
+          {chat && (
+            <button className="icon" aria-label="More actions" onClick={() => open("Chat actions")}>
+              <Ellipsis />
+            </button>
           )}
         </header>
         {chat ? (
@@ -892,14 +974,20 @@ function App() {
                 {page?.before && <button onClick={() => act(earlier)}>Earlier messages</button>}
                 {!messages.length && <p className="muted">Write the first message to {name}.</p>}
                 {messages.map(message)}
-                {!!steps.length && (
+                {steps && (
                   <details
                     className="activity"
                     open={verbose}
                     onToggle={(e) => setVerbose(e.currentTarget.open)}
                   >
-                    <summary>Activity · {steps.length} updates</summary>
-                    {steps.map((s, i) => (
+                    <summary>
+                      Activity · {steps.items.length} {steps.items.length === 1 ? "step" : "steps"}
+                      {steps.partial && " · Partial"}
+                    </summary>
+                    <small>
+                      {steps.updates} {steps.updates === 1 ? "update" : "updates"} received
+                    </small>
+                    {steps.items.map((s, i) => (
                       <pre key={i}>{s}</pre>
                     ))}
                   </details>
@@ -909,28 +997,32 @@ function App() {
                     <Portrait
                       name={writingAsUser ? persona : name}
                       user={writingAsUser}
-                      card={home.cards.find((v) => v.id === chat.character_id)}
+                      card={cardFor(chat.character_id)}
                     />
                     <div className="content">
                       <div className="byline">
                         <b>{writingAsUser ? persona : name}</b>
                         {writingAsUser && <small>You</small>}
                       </div>
-                      <div className="prose live">{reply || (!pending.length ? "Thinking…" : "")}</div>
+                      <Prose text={reply || "Thinking…"} />
                     </div>
                   </article>
                 )}
                 {canKeep && (
                   <div className="permission">
                     <b>Partial reply</b>
-                    <p>{page!.last!.draft}</p>
+                    <Prose text={page!.last!.draft} />
                     <button
                       className="outline"
                       onClick={() =>
                         act(async () => {
                           await command({
                             op: "session",
-                            command: { op: "accept_draft", session: id, generation: page!.last!.id },
+                            command: {
+                              op: "accept_draft",
+                              session: id,
+                              generation: page!.last!.id,
+                            },
                           })
                           await load(id)
                         })
@@ -1006,9 +1098,7 @@ function App() {
                   ref={composer}
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
-                  placeholder={
-                    pending.length ? name + " needs your decision." : "Message " + name + "…"
-                  }
+                  placeholder={pending.length ? name + " needs your decision." : "Message " + name + "…"}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                       e.preventDefault()
@@ -1037,6 +1127,17 @@ function App() {
                     >
                       <Square size={14} fill="currentColor" />
                       Stop
+                    </button>
+                  ) : !draft.trim() && last?.role === "assistant" ? (
+                    <button
+                      key="continue"
+                      type="button"
+                      disabled={busy}
+                      className="primary"
+                      onClick={() => action("Continue")}
+                    >
+                      Continue
+                      <ChevronRight />
                     </button>
                   ) : (
                     <button key="send" disabled={!draft.trim() || busy} className="primary">

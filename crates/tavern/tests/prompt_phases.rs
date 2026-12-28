@@ -395,7 +395,7 @@ async fn enrichment_results_commit_before_the_next_hook_and_survive_cancellation
         .await
         .unwrap();
     tokio::time::timeout(Duration::from_secs(1), async {
-        while second.calls.load(Ordering::SeqCst) == 0 {
+        while second.seen.lock().unwrap().len() < 2 {
             tokio::task::yield_now().await;
         }
     })

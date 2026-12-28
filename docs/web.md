@@ -36,11 +36,36 @@ The daemon serves the browser files itself. Node.js runs only during development
 
 ## First chat
 
-1. Select **Connect provider**. Select a provider type. Enter the model and provider details.
+1. Select **Connect provider**. Select a provider type. Enter the connection details. Select **Test connection**. Choose a model and select **Save provider**.
 2. Select **Characters**. Import a card or try Mira.
 3. Create a persona. Select the greeting. Select **Start chat**.
 4. Send a message. Open **Tools** to inspect skills and MCP servers.
-5. Use **Chat settings** for one chat. Use **Settings** for defaults.
+5. Use **Chat settings** for one chat. Use **App settings** at the bottom left for defaults.
+
+Leave the message box empty after a greeting or reply. Select **Continue** to extend it.
+The app keeps the original as an alternative. The chat contains no new user message.
+Type a message to switch back to **Send**.
+
+**Models** opens the default model picker. The chat header opens the picker for one chat.
+The app loads models when you open a picker or change providers.
+Type in the model field to filter the list. Select a model or press Enter. Escape cancels the search.
+Use **Enter a model ID manually** if the provider has no model list.
+**OpenUncensored** supplies the API address. The connection test checks your key without sending a prompt.
+**Show details** displays the error code and available diagnostic information.
+
+Select a card in **Characters**. Use **Edit character** or **Remove character**.
+The app asks for confirmation before removal. Existing chats keep their original cards.
+Select **Chat settings → Identity** to use a new revision in an existing chat.
+
+The app renders Markdown in descriptions, greetings and replies. The app formats each reply as it arrives.
+The app uses a separate color for quoted dialogue. Use `==text==` to highlight text. Use a language name after the opening code fence for syntax highlighting.
+The app shows image descriptions in place of remote images.
+
+**Activity** counts each reasoning block, tool call and source as one step. The app groups each tool result with its call.
+Expand **Activity** to see the number of updates that the browser received. **Partial** indicates a gap in the stream.
+
+Open **Library → Worldbook library** to inspect the books that a card includes.
+**Chat settings → Worldbooks** marks the character book as active. Select other books here.
 
 Existing homes keep their SQLite data and `config.toml`.
 The runtime records the executable identity in the chat configuration.

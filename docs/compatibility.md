@@ -75,14 +75,14 @@ Reduced-profile acceptance preserves unsupported fields without execution or cap
 
 The one-pass macro evaluator supports `{{char}}`, `{{user}}`, and scoped `{{original}}`. The transcript remains literal.
 Examples require character or user speaker prefixes; other text returns `invalid_examples`. Lore supports constants, literal primary keys, any-match secondary selection, deterministic order, and before/after-character placement.
-Recursive, timed, probabilistic, script, and regex rules remain unsupported. A provider can reject a locally estimated context.
+The profile does not support recursion, random activation, scripts or regular expressions. A provider can reject a locally estimated context.
 
 ### Open acceptance work
 
 Selected assertions do not close the full requirement audit. Isolated Linux checks import cards from Chub and RisuRealm twice through real HTTPS.
 Those checks use a public DNS snapshot and the unchanged source policy. The local host DNS returns restricted addresses that the source policy rejects.
 Unix process tests cover cancellation, shutdown, child cleanup, queues, frames, callbacks, and blocked pipes. Windows process cleanup still needs validation.
-Database tests cover upgrades to version 6, rollback, and future-marker rejection. Worldbook tests cover bindings, immutable snapshots, replay, restart, limits, and version 4 archives.
+Database tests cover upgrades to version 7, rollback, and future-marker rejection. Worldbook tests cover bindings, immutable snapshots, replay, restart, limits, and version 4 archives.
 The version 4 JSON schema validates version 4 worldbook archives. The historical version 3 schema does not.
 
 The private corpus contains 31 frozen public card artifacts from six repository publishers. The corpus includes 30 syntactically valid JSON documents from GitHub hosting.
@@ -119,6 +119,15 @@ The format model follows the [CCv2 specification](https://github.com/malfoyslast
 `WorldInfoFile` represents a standalone SillyTavern World Info file. The file maps entry identifiers to `WorldInfoEntry` records.
 `WorldBookDocument` also accepts the `lorebook_v3` envelope.
 
+The core prompt profile supports numeric extension positions 0 (before the character), 1 (after the character) and 4 (chat depth).
+Depth 0 places the entry after the current message. Larger depths count back from that message.
+The role codes 0, 1 and 2 select system, user and assistant messages.
+The profile accepts probability 100 and secondary logic 0.
+Each branch supplies its own message count. The count includes the current message.
+A delay sets the minimum message count. A sticky period includes the activation message.
+A cooldown blocks another activation after the sticky period.
+The profile still requires consent for unsupported rules such as random activation.
+
 The native entry model covers every field in the pinned SillyTavern entry definition. The fields include secondary-key logic, recursion, probabilities, insertion position, groups, timed effects, filters, outlets, and automation identifiers.
 The model retains additional native fields. The [SillyTavern guide](https://docs.sillytavern.app/usage/core-concepts/worldinfo/) describes these settings.
 
@@ -152,6 +161,9 @@ rustytavern --home ./home card asset CHARACTER_ID \
 
 The importer checks every entry before it stores a card revision. The importer rejects duplicate paths, unsafe paths, special files, encryption, unsupported compression, and invalid CRC values.
 The importer never extracts an archive to the filesystem. The importer never executes `module.risum` or other archive code.
+
+`Card::worldbooks` reads the embedded character book and compatible JSON files in CHARX archives.
+The reader skips unrelated files. The card retains all original files.
 
 | Resource | Limit |
 | --- | --- |

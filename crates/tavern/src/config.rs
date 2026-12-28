@@ -15,7 +15,7 @@ use crate::{
     Error, Result,
     extension::Extension,
     prompt::PromptOptions,
-    provider::{CredentialResolver, ProviderConfig},
+    provider::{CredentialResolver, ProviderConfig, ProviderKind, catalog::OPENUNCENSORED},
     store::StoreBackend,
 };
 
@@ -120,7 +120,16 @@ impl Configuration {
         let mut config: Self = toml_edit::de::from_str(&text)
             .map_err(|_| Error::new("configuration", "The configuration is invalid."))?;
         for profile in config.providers.values_mut() {
-            profile.settings.api_key_env = None;
+            let settings = &mut profile.settings;
+            settings.api_key_env = None;
+            if matches!(settings.kind, ProviderKind::OpenAi | ProviderKind::Custom)
+                && settings.endpoint.as_deref().is_some_and(|url| {
+                    url.trim_end_matches('/') == "https://api.openuncensored.com"
+                })
+            {
+                settings.kind = ProviderKind::Custom;
+                settings.endpoint = Some(OPENUNCENSORED.into());
+            }
         }
         Ok(config)
     }

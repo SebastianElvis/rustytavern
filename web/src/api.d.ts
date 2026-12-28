@@ -458,6 +458,14 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         CardCommand: {
+            character: string;
+            /** @constant */
+            op: "update";
+        } | {
+            character: string;
+            /** @constant */
+            op: "remove";
+        } | {
             /** @default false */
             json?: boolean;
             /** @constant */
@@ -573,7 +581,8 @@ export interface components {
             kind: string;
             /** @default false */
             merge_system_messages?: boolean;
-            model: string;
+            /** @default  */
+            model?: string;
             name: string;
             /** @constant */
             op: "provider";
@@ -581,6 +590,11 @@ export interface components {
             output_limit: number;
             parameters: string;
             routing?: string | null;
+            /**
+             * @description Test the connection and list models without saving the profile.
+             * @default false
+             */
+            test?: boolean;
         } | {
             /** @constant */
             op: "preset";

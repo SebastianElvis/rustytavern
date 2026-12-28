@@ -480,6 +480,8 @@ pub struct LoreEntry {
     pub id: String,
     pub content: String,
     pub position: String,
+    pub depth: Option<usize>,
+    pub role: Role,
     pub order: i64,
     pub source_index: usize,
 }
@@ -500,25 +502,56 @@ pub fn matching_lore(
             }
             let constant = entry["constant"].as_bool().unwrap_or(false);
             let case_sensitive = entry["case_sensitive"].as_bool().unwrap_or(false);
-            let matches = |key: &Value| {
-                let Some(key) = key.as_str().filter(|k| !k.is_empty()) else {
-                    return false;
-                };
-                if case_sensitive {
-                    scan.contains(key)
-                } else {
-                    scan.to_lowercase().contains(&key.to_lowercase())
-                }
+            let ext = &entry["extensions"];
+            let number = |key: &str, default| {
+                entry
+                    .get(key)
+                    .unwrap_or(&ext[key])
+                    .as_u64()
+                    .unwrap_or(default) as usize
             };
-            let primary = depth > 0
-                && entry["keys"]
-                    .as_array()
-                    .is_some_and(|keys| keys.iter().any(matches));
-            let secondary = !entry["selective"].as_bool().unwrap_or(false)
-                || entry["secondary_keys"]
-                    .as_array()
-                    .is_some_and(|keys| keys.iter().any(matches));
-            if !(constant || primary && secondary) {
+            let delay = number("delay", 0);
+            let sticky = number("sticky", 0);
+            let cooldown = number("cooldown", 0);
+            let selective = entry["selective"].as_bool().unwrap_or(false);
+            let matches = |text: &str, field: &str| {
+                entry[field].as_array().is_some_and(|keys| {
+                    keys.iter().filter_map(Value::as_str).any(|key| {
+                        !key.is_empty()
+                            && if case_sensitive {
+                                text.contains(key)
+                            } else {
+                                text.to_lowercase().contains(&key.to_lowercase())
+                            }
+                    })
+                })
+            };
+            let active = if sticky == 0 && cooldown == 0 {
+                messages.len() >= delay
+                    && (constant
+                        || depth > 0
+                            && matches(&scan, "keys")
+                            && (!selective || matches(&scan, "secondary_keys")))
+            } else {
+                // Each branch supplies its own clock. A retry uses the same message sequence.
+                let (mut primary, mut secondary, mut until) = (0, 0, 0usize);
+                for (i, text) in messages.iter().enumerate() {
+                    if matches(text, "keys") {
+                        primary = i.saturating_add(depth);
+                    }
+                    if selective && matches(text, "secondary_keys") {
+                        secondary = i.saturating_add(depth);
+                    }
+                    if i + 1 >= delay
+                        && (until == 0 || i >= until.saturating_add(cooldown))
+                        && (constant || i < primary && (!selective || i < secondary))
+                    {
+                        until = i.saturating_add(sticky.max(1));
+                    }
+                }
+                until >= messages.len() && until > 0
+            };
+            if !active {
                 continue;
             }
             let id = match &entry["id"] {
@@ -534,10 +567,18 @@ pub fn matching_lore(
                     user,
                     None,
                 ),
-                position: entry["position"]
-                    .as_str()
-                    .unwrap_or("before_char")
-                    .to_owned(),
+                position: match ext["position"].as_u64() {
+                    Some(0) => "before_char",
+                    Some(1) => "after_char",
+                    _ => entry["position"].as_str().unwrap_or("before_char"),
+                }
+                .to_owned(),
+                depth: (ext["position"] == 4).then(|| number("depth", 4)),
+                role: match (ext["position"].as_u64(), ext["role"].as_u64()) {
+                    (Some(4), Some(1)) => Role::User,
+                    (Some(4), Some(2)) => Role::Assistant,
+                    _ => Role::System,
+                },
                 order: entry["insertion_order"].as_i64().unwrap_or(index as i64),
                 source_index: index,
             });
@@ -717,6 +758,9 @@ fn build_core(input: &PromptInput<'_>, books: &[WorldBook]) -> Result<PromptPlan
         } else {
             document
         };
+        if data == &card.data()["character_book"] {
+            continue;
+        }
         if !data["entries"].is_array() {
             return Err(Error::new(
                 "unsupported_worldbook_profile",
@@ -760,7 +804,7 @@ fn build_core(input: &PromptInput<'_>, books: &[WorldBook]) -> Result<PromptPlan
     for entry in entries {
         let section = make(
             &format!("lore:{}", entry.id),
-            Role::System,
+            entry.role.clone(),
             entry.content.clone(),
             "lore",
             false,
@@ -785,7 +829,9 @@ fn build_core(input: &PromptInput<'_>, books: &[WorldBook]) -> Result<PromptPlan
     let mut before = Vec::new();
     let mut after = Vec::new();
     for (entry, section) in lore {
-        if entry.position == "after_char" {
+        if let Some(depth) = entry.depth {
+            deep.push((depth, section));
+        } else if entry.position == "after_char" {
             after.push(section);
         } else {
             before.push(section);

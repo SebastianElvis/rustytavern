@@ -6,6 +6,7 @@ export type Card = {
   id: string
   name: string
   description: string
+  embedded_book?: string
   first_mes: string
   alternates?: string[]
   format: string
@@ -42,11 +43,13 @@ export type Home = {
   config: Data
   tag: string
   cards: Card[]
+  removed_cards: Pick<Card, "id" | "name" | "format">[]
   personas: Item[]
-  books: Item[]
+  books: (Item & {count: number})[]
   sessions: Summary[]
   installed: Data[]
 }
+export type Failure = { message: string; code?: string; detail?: string; status?: number }
 const api = "/api/v1/"
 export function active(g?: Data) {
   return g?.status === "prepared" || g?.status === "streaming"
@@ -68,12 +71,8 @@ export async function request(path: string, body?: unknown, signal?: AbortSignal
       throw Error("Open this chat again with rtcli web.")
     }
     const data = await r.json().catch(() => null)
-    throw Error(
-      data?.message ??
-        (r.status === 413
-          ? "The upload exceeds the size limit."
-          : "The server could not complete the request."),
-    )
+    const failure = new Error(data?.message ?? "The server could not complete the request.")
+    throw Object.assign(failure, { code: data?.code, detail: data?.detail, status: r.status })
   }
   return r
 }

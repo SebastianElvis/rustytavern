@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef, type ReactNode } from "react"
 import {
+  ChevronDown,
   ChevronRight,
   ChevronLeft,
   X,
@@ -22,7 +23,7 @@ import {
   type Command,
   type Message,
 } from "./client"
-import { Portrait } from "./App"
+import { FailureMessage, Portrait, Prose } from "./App"
 
 export type Screen = { title: string; data: Data }
 type Props = {
@@ -65,6 +66,7 @@ const example = {
     extensions: {},
   },
 }
+const entryCount = (n: number) => (n === 1 ? "1 entry" : n + " entries")
 const pretty = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v, null, 2))
 const json = (v: unknown) => JSON.stringify(v ?? {}, null, 2)
 const lines = (v: string) =>
@@ -72,6 +74,93 @@ const lines = (v: string) =>
     .split("\n")
     .map((x) => x.trim())
     .filter(Boolean)
+
+function ModelInput({
+  label,
+  current,
+  options,
+  choose,
+}: {
+  label: string
+  current: string
+  options: string[]
+  choose: (id: string) => void
+}) {
+  const [query, search] = useState<string | null>(null)
+  const [index, highlight] = useState(0)
+  const input = useRef<HTMLInputElement>(null)
+  const list = useRef<HTMLDivElement>(null)
+  const matches = options.filter((id) => id.toLowerCase().includes(query?.trim().toLowerCase() ?? ""))
+  const active = matches[index]
+  useEffect(() => {
+    if (query !== null) list.current?.children[index]?.scrollIntoView({ block: "nearest" })
+  }, [index, query])
+  function select(id: string) {
+    choose(id)
+    input.current?.blur()
+  }
+  return (
+    <div className="model-picker">
+      <label>
+        {label}
+        <input
+          ref={input}
+          role="combobox"
+          autoComplete="off"
+          aria-autocomplete="list"
+          aria-expanded={query !== null}
+          aria-controls={query !== null ? "model-options" : undefined}
+          aria-activedescendant={query !== null && active ? "model-" + index : undefined}
+          value={query ?? current}
+          placeholder="Search models"
+          onFocus={() => {
+            search("")
+            highlight(0)
+          }}
+          onBlur={() => search(null)}
+          onChange={(e) => {
+            search(e.target.value)
+            highlight(0)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.stopPropagation()
+              e.currentTarget.blur()
+            } else if (e.key === "Enter") {
+              e.preventDefault()
+              if (active) select(active)
+            } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              e.preventDefault()
+              highlight(
+                Math.max(0, Math.min(matches.length - 1, index + (e.key === "ArrowDown" ? 1 : -1))),
+              )
+            }
+          }}
+        />
+        <ChevronDown size={17} aria-hidden />
+      </label>
+      {query !== null && (
+        <div role="listbox" aria-label={label} id="model-options" ref={list}>
+          {matches.map((id, i) => (
+            <button
+              type="button"
+              key={id}
+              role="option"
+              id={"model-" + i}
+              tabIndex={-1}
+              aria-selected={i === index}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => select(id)}
+            >
+              {id}
+            </button>
+          ))}
+          {!matches.length && <small role="status">No model matches your search.</small>}
+        </div>
+      )}
+    </div>
+  )
+}
 
 export function Panel(p: Props) {
   const {
@@ -105,11 +194,17 @@ export function Panel(p: Props) {
     names[0]
   const profile = providers[provider] ?? {}
   const card =
-    h.cards.find(
-      (v) =>
-        v.id ===
-        (form.character ?? data.character ?? (title === "Identity" ? c?.character_id : undefined)),
-    ) ?? h.cards[0]
+    data.character && ["Character", "Edit character", "Remove character"].includes(title)
+      ? h.cards.find((v) => v.id === data.character)
+      : (h.cards.find(
+          (v) =>
+            v.id ===
+            (form.character ?? data.character ?? (title === "Identity" ? c?.character_id : undefined)),
+        ) ?? h.cards[0])
+  const included = h.books.find((b) => b.id === card?.embedded_book)
+  const chatCard = h.cards.find((v) => v.id === c?.character_id)
+  const chatName =
+    c?.title || chatCard?.name || h.removed_cards?.find((v) => v.id === c?.character_id)?.name
   const persona = form.persona ?? data.persona ?? c?.persona_id ?? h.personas[0]?.id
   const [books, setBooks] = useState<string[]>(c?.worldbook_ids ?? [])
   const scope =
@@ -120,7 +215,16 @@ export function Panel(p: Props) {
     form.model ?? (title === "Model" && provider === c?.provider ? c?.model : profile.model) ?? ""
   const message: Message = data.message
   const at = message?.id
-  const set = (k: string, v: unknown) => setForm((prev) => ({ ...prev, [k]: v }))
+  const set = (k: string, v: unknown) => {
+    if (
+      ["Connect provider", "Provider options"].includes(title) &&
+      ["kind", "endpoint", "api_key", "name"].includes(k)
+    ) {
+      setMore(undefined)
+      if (k === "endpoint" && !form.manual) setForm((prev) => ({ ...prev, model: undefined }))
+    }
+    setForm((prev) => ({ ...prev, [k]: v }))
+  }
   const matches = (text: string) => text.toLowerCase().includes(filter.toLowerCase())
   const search = (
     <input
@@ -139,10 +243,25 @@ export function Panel(p: Props) {
     root.current?.focus()
     if (["Tools", "Manage tools", "Agent defaults", "Tool approval"].includes(title))
       act(async () => setMore(await call("tools", { op: "list", session: scope })))
+    if (title === "Edit character" && card)
+      act(async () => {
+        const r = await command({
+          op: "card",
+          command: { op: "inspect", character: card.id },
+        })
+        setMore(r.document.data)
+      })
     if (title === "Memory")
       act(async () => setMore(await command({ op: "memory", command: { op: "show", session } })))
     if (title === "Overrides")
-      act(async () => setMore(await command({ op: "session", command: { op: "settings", session } })))
+      act(async () =>
+        setMore(
+          await command({
+            op: "session",
+            command: { op: "settings", session },
+          }),
+        ),
+      )
     return () => abort.current?.abort()
   }, [])
   function button(label: string, fn: () => Promise<unknown> | void, style = "line", icon?: ReactNode) {
@@ -156,7 +275,7 @@ export function Panel(p: Props) {
   }
   function nav(label: string, info?: string, to = label, values: Data = {}, icon?: ReactNode) {
     return (
-      <button key={label} className="line" onClick={() => open(to, values)}>
+      <button key={values.character ?? label} className="line" onClick={() => open(to, values)}>
         {icon}
         <span>
           {label}
@@ -215,11 +334,22 @@ export function Panel(p: Props) {
           onChange={(e) => {
             const v = e.target.value
             set(k, v)
-            if (k === "character") set("greeting", "0")
+            if (k === "kind") {
+              set("model", undefined)
+              set("manual", false)
+              set("endpoint", "")
+              set("api_key", "")
+            }
+            if (k === "character") {
+              set("greeting", "0")
+              set("reduced", false)
+            }
             if (k === "provider") {
               set("model", providers[v].model)
               set("catalog", undefined)
+              set("manual", false)
               setMore(undefined)
+              setResult(undefined)
             }
           }}
         >
@@ -238,63 +368,108 @@ export function Panel(p: Props) {
       ? profile.endpoint?.replace(/\/(chat\/completions|chat)\/?$/, "").replace(/\/$/, "") + "/models"
       : "")
   const providerField = pick("provider", "Provider", names, provider)
-  const modelField = (
-    <>
-      {field("model", "Model", model, "text", "models")}
-      <datalist id="models">
-        {more?.models?.map((m: Data) => (
-          <option key={m.id} value={m.id} />
-        ))}
-      </datalist>
-      {profile.kind === "custom" && field("catalog", "Catalog address", catalog)}
-      {button(
-        "Discover models",
-        async () =>
-          setMore(
-            await command({
-              op: "model",
-              command: {
-                op: "discover",
-                provider,
-                endpoint: catalog || null,
-                input: form.input || null,
-                output: form.output || null,
-                parameter: form.parameter || null,
-              },
-            }),
-          ),
-        "outline",
-      )}
-      {more?.models && (
-        <>
-          <p>
-            {more.models.length} {more.models.length === 1 ? "advertised model" : "advertised models"}
-          </p>
-          <div className="models">
-            {more.models
-              .filter((m: Data) => m.id.toLowerCase().includes((filter || "").toLowerCase()))
-              .map((m: Data) => (
-                <button
-                  key={m.id}
-                  onClick={() => {
-                    set("model", m.id)
-                    setResult(m.advertised)
-                  }}
-                >
-                  {m.id}
-                </button>
-              ))}
+  async function discover(signal: AbortSignal) {
+    try {
+      const list = await command(
+        {
+          op: "model",
+          command: {
+            op: "discover",
+            provider,
+            endpoint: catalog || null,
+            input: form.input || null,
+            output: form.output || null,
+            parameter: form.parameter || null,
+          },
+        },
+        {},
+        signal,
+      )
+      if (profile.kind === "gemini")
+        for (const item of list.models) item.id = item.id.replace(/^models\//, "")
+      if (!signal.aborted) setMore(list)
+    } catch (error) {
+      if (!signal.aborted)
+        setMore({
+          error: error instanceof Error ? error : Error("The model list is unavailable."),
+        })
+    }
+  }
+  useEffect(() => {
+    if (!provider || !["Model", "Models", "Apply defaults", "New chat"].includes(title)) return
+    const controller = new AbortController()
+    abort.current = controller
+    discover(controller.signal)
+    return () => controller.abort()
+  }, [provider, title])
+  function modelPicker(label: string, current: string, ids?: string[]) {
+    const options = [...new Set([current, ...(ids ?? [])].filter(Boolean))]
+    return (
+      <>
+        {!more && label === "Model" && <small role="status">The app is loading models…</small>}
+        {more?.error && (
+          <div role="status">
+            <FailureMessage error={more.error} />
+            <small>You can still enter a model ID.</small>
           </div>
-          {search}
+        )}
+        {ids && (
+          <small role="status">
+            {label === "Default model" && "The connection works. "}
+            {ids.length
+              ? `${ids.length} advertised ${ids.length === 1 ? "model" : "models"}`
+              : "The provider lists no models. Enter a model ID."}
+          </small>
+        )}
+        {form.manual ? (
+          field("model", label, current)
+        ) : options.length ? (
+          <ModelInput
+            label={label}
+            current={current}
+            options={options}
+            choose={(id) => set("model", id)}
+          />
+        ) : (
+          !ids && <p>Test the connection to load models.</p>
+        )}
+        {toggle("manual", "Enter a model ID manually")}
+      </>
+    )
+  }
+  const modelField = () => (
+    <>
+      {modelPicker(
+        "Model",
+        model,
+        more?.models?.map((m: Data) => m.id),
+      )}
+      {title !== "New chat" && (
+        <>
+          {more?.models?.some((m: Data) => m.id === model) && (
+            <details>
+              <summary>Model capabilities</summary>
+              <pre>{pretty(more.models.find((m: Data) => m.id === model).advertised)}</pre>
+            </details>
+          )}
+          <details>
+            <summary>Discovery filters</summary>
+            {field("catalog", "Catalog address", catalog)}
+            {field("input", "Input type")}
+            {field("output", "Output type")}
+            {field("parameter", "Parameter")}
+          </details>
+          {button(
+            "Discover models",
+            async () => {
+              abort.current?.abort()
+              abort.current = new AbortController()
+              await discover(abort.current.signal)
+            },
+            "outline",
+          )}
         </>
       )}
-      <details>
-        <summary>Discovery filters</summary>
-        {profile.kind !== "custom" && field("catalog", "Catalog address", catalog)}
-        {field("input", "Input type")}
-        {field("output", "Output type")}
-        {field("parameter", "Parameter")}
-      </details>
     </>
   )
   async function done(text = "The app saved your changes.", id?: string) {
@@ -381,9 +556,10 @@ export function Panel(p: Props) {
   const plugin = data.plugin
   function content(): ReactNode {
     switch (title) {
-      case "Settings":
+      case "App settings":
         return (
           <>
+            <p>These settings apply to the app. New chats use the defaults.</p>
             {search}
             {menu([
               "Providers",
@@ -437,7 +613,7 @@ export function Panel(p: Props) {
         return (
           <>
             <p>
-              {c?.title ?? card?.name} · Revision {c?.revision ?? "—"}
+              {chatName} · Revision {c?.revision ?? "—"}
             </p>
             {nav("Model", c?.model)}
             {menu([
@@ -450,43 +626,104 @@ export function Panel(p: Props) {
               "Apply defaults",
               "Export",
             ])}
-            {inspectBtn("Inspect chat revisions", { op: "session", command: { op: "show", session } })}
+            {inspectBtn("Inspect chat revisions", {
+              op: "session",
+              command: { op: "show", session },
+            })}
           </>
         )
       case "Connect provider":
       case "Provider options": {
-        const old = providers[data.provider] ?? {},
-          kind = form.kind ?? old.kind ?? "openai"
+        const old = providers[data.provider] ?? {}
+        const root = "https://api.openuncensored.com/v1"
+        const previous = old.kind === "custom" && old.endpoint === root ? "openuncensored" : old.kind
+        const kind = form.kind ?? previous ?? "openai"
         const models: Record<string, string> = {
           openai: "gpt-4.1-mini",
           anthropic: "claude-sonnet-4-5",
           gemini: "gemini-2.5-flash",
           openrouter: "openai/gpt-4.1-mini",
+          openuncensored: "",
           custom: "",
         }
-        const name = form.name ?? data.provider ?? kind
+        let defaultName = kind
+        for (let n = 2; names.includes(defaultName); n++) defaultName = kind + "-" + n
+        const name = (form.name ?? data.provider ?? defaultName) as string
+        const endpoint = kind === "openuncensored" ? root : (form.endpoint ?? old.endpoint ?? "").trim()
+        const suggested = previous === kind ? old.model : models[kind]
+        const ids: string[] | undefined = more?.models
+        const selectedModel = form.model ?? suggested
+        async function submit(test: boolean) {
+          if (!name.trim()) throw Error("Enter a profile name.")
+          if (name !== data.provider && names.includes(name))
+            throw Error("This profile already exists. Choose another name or edit the profile.")
+          if (kind === "custom" && !endpoint) throw Error("Enter an endpoint for the local model.")
+          if (!test && !selectedModel.trim()) throw Error("Enter a model ID or test the connection.")
+          return command({
+            op: "config",
+            command: {
+              op: "provider",
+              test,
+              name,
+              model: selectedModel.trim(),
+              kind,
+              endpoint: endpoint || null,
+              api_key: form.api_key || null,
+              context_limit: Number(form.context_limit ?? old.context_limit ?? 131072),
+              output_limit: Number(form.output_limit ?? old.output_limit ?? 8192),
+              parameters: form.parameters ?? json(old.parameters),
+              routing:
+                form.routing === undefined
+                  ? old.routing
+                    ? json(old.routing)
+                    : null
+                  : form.routing || null,
+              merge_system_messages: form.merge ?? old.merge_system_messages,
+            },
+          })
+        }
         return (
           <>
-            {pick("kind", "Provider type", Object.keys(models), kind)}
+            {pick("kind", "Provider type", Object.keys(models), kind, (id) =>
+              id === "openuncensored" ? "OpenUncensored" : id,
+            )}
             {field("name", "Profile name", name)}
-            {field("endpoint", kind === "custom" ? "Endpoint" : "Endpoint (optional)", old.endpoint)}
+            {kind === "openuncensored" ? (
+              <small>{root}</small>
+            ) : (
+              field("endpoint", kind === "custom" ? "Endpoint" : "Endpoint (optional)", old.endpoint)
+            )}
             {field(
               "api_key",
               old.configured ? "Replace key (blank keeps the current key)" : "API key",
               "",
               "password",
             )}
-            {field("model", "Default model", old.model ?? models[kind])}
+            {button(
+              "Test connection",
+              async () => {
+                setMore(undefined)
+                const list = await submit(true)
+                if (kind === "gemini")
+                  list.models = list.models.map((id: string) => id.replace(/^models\//, ""))
+                setMore(list)
+                if (!list.models.length) set("manual", true)
+                if (
+                  list.models.length &&
+                  !form.manual &&
+                  (!old.model || kind !== previous || endpoint !== (old.endpoint ?? "")) &&
+                  !list.models.includes(selectedModel)
+                )
+                  set("model", list.models[0])
+              },
+              "outline",
+            )}
+            {modelPicker("Default model", selectedModel, ids)}
             <details>
               <summary>Limits and generation options</summary>
               {field("context_limit", "Context limit", old.context_limit ?? 131072, "number")}
               {field("output_limit", "Output limit", old.output_limit ?? 8192, "number")}
-              {field(
-                "parameters",
-                "Sampling, reasoning and cache (JSON)",
-                json(old.parameters),
-                "area",
-              )}
+              {field("parameters", "Sampling, reasoning and cache (JSON)", json(old.parameters), "area")}
               {field(
                 "routing",
                 "OpenRouter routing (JSON)",
@@ -498,32 +735,7 @@ export function Panel(p: Props) {
             {button(
               "Save provider",
               async () => {
-                const endpoint = form.endpoint ?? old.endpoint
-                if (!name.trim() || !(form.model ?? old.model ?? models[kind]).trim())
-                  throw Error("Enter a profile name and model.")
-                if (kind === "custom" && !endpoint)
-                  throw Error("Enter an endpoint for the local model.")
-                await command({
-                  op: "config",
-                  command: {
-                    op: "provider",
-                    name,
-                    model: form.model ?? old.model ?? models[kind],
-                    kind,
-                    endpoint: endpoint || null,
-                    api_key: form.api_key || null,
-                    context_limit: Number(form.context_limit ?? old.context_limit ?? 131072),
-                    output_limit: Number(form.output_limit ?? old.output_limit ?? 8192),
-                    parameters: form.parameters ?? json(old.parameters),
-                    routing:
-                      form.routing === undefined
-                        ? old.routing
-                          ? json(old.routing)
-                          : null
-                        : form.routing || null,
-                    merge_system_messages: form.merge ?? old.merge_system_messages,
-                  },
-                })
+                await submit(false)
                 await refresh()
                 if (!h.cards.length) open("Characters")
                 else if (!h.personas.length) open("Create persona")
@@ -545,24 +757,25 @@ export function Panel(p: Props) {
             {names.map((n) => nav(n, providers[n].model, "Provider options", { provider: n }))}
             {names.length > 0 && (
               <>
-                {nav("Default model", h.config.default_provider)}
-                {inspectBtn("Adapter capabilities", { op: "config", command: { op: "capabilities" } })}
+                {nav("Default model", h.config.default_provider, "Models")}
+                {inspectBtn("Adapter capabilities", {
+                  op: "config",
+                  command: { op: "capabilities" },
+                })}
               </>
             )}
           </>
         )
-      case "Default model":
+      case "Models":
       case "Model":
       case "Apply defaults": {
         if (!names.length) return nav("Connect provider")
-        const global = title === "Default model"
+        const global = title === "Models"
         return (
           <>
-            <p>
-              {global ? "New chats use these defaults." : "This change affects only the open chat."}
-            </p>
+            <p>{global ? "New chats use these defaults." : "This change affects only the open chat."}</p>
             {providerField}
-            {modelField}
+            {modelField()}
             {!global && (
               <>
                 <details>
@@ -590,9 +803,15 @@ export function Panel(p: Props) {
               global ? "Save defaults" : "Apply to this chat",
               async () => {
                 if (global) {
-                  await command({ op: "model", command: { op: "select", provider, model } })
+                  await command({
+                    op: "model",
+                    command: { op: "select", provider, model },
+                  })
                   const fresh = await call<Home>("bootstrap")
-                  await call("settings", { tag: fresh.tag, default_provider: provider })
+                  await call("settings", {
+                    tag: fresh.tag,
+                    default_provider: provider,
+                  })
                 } else
                   await command({
                     op: "session",
@@ -601,6 +820,12 @@ export function Panel(p: Props) {
                 await done()
               },
               "primary",
+            )}
+            {global && (
+              <>
+                {nav("Providers", names.join(", "))}
+                {nav("Connect provider", undefined, "Connect provider", {}, <Plus />)}
+              </>
             )}
           </>
         )
@@ -633,7 +858,9 @@ export function Panel(p: Props) {
               .map((v) =>
                 nav(
                   v.name,
-                  v.description?.slice(0, 85),
+                  h.cards.some((other) => other.id !== v.id && other.name === v.name)
+                    ? v.id
+                    : v.description?.slice(0, 85),
                   "Character",
                   { character: v.id },
                   <Portrait name={v.name} card={v} />,
@@ -656,12 +883,20 @@ export function Panel(p: Props) {
                 if (remote) {
                   const r = await command({
                     op: "card",
-                    command: { op: "fetch", url: form.url, source, preview: true },
+                    command: {
+                      op: "fetch",
+                      url: form.url,
+                      source,
+                      preview: true,
+                    },
                   })
                   setPreview({ ...r.document.data, url: form.url, source })
                 } else {
                   const bytes = await upload(selected())
-                  setPreview({ ...(await call("tools", { op: "preview", upload: bytes })), bytes })
+                  setPreview({
+                    ...(await call("tools", { op: "preview", upload: bytes })),
+                    bytes,
+                  })
                 }
               },
               "outline",
@@ -669,7 +904,7 @@ export function Panel(p: Props) {
             {preview && (
               <>
                 <h3>{preview.name}</h3>
-                <p>{preview.description}</p>
+                <Prose text={preview.description} />
                 {preview.reduced && <p>This card needs reduced compatibility.</p>}
                 {button(
                   "Import character",
@@ -681,7 +916,11 @@ export function Panel(p: Props) {
                         )
                       : await command({
                           op: "card",
-                          command: { op: "fetch", url: preview.url, source: preview.source },
+                          command: {
+                            op: "fetch",
+                            url: preview.url,
+                            source: preview.source,
+                          },
                         })
                     await startNext(r.id)
                   },
@@ -692,14 +931,93 @@ export function Panel(p: Props) {
           </>
         )
       }
+      case "Edit character":
+        return (
+          card &&
+          more && (
+            <>
+              {field("name", "Character name", more.name)}
+              {field("description", "Description", more.description, "area")}
+              {field("personality", "Personality", more.personality, "area")}
+              {field("scenario", "Scenario", more.scenario, "area")}
+              {field("first_mes", "First greeting", more.first_mes, "area")}
+              <details>
+                <summary>Examples and instructions</summary>
+                {field("mes_example", "Example dialogue", more.mes_example, "area")}
+                {field("system_prompt", "System prompt", more.system_prompt, "area")}
+                {field(
+                  "post_history_instructions",
+                  "Post-history instructions",
+                  more.post_history_instructions,
+                  "area",
+                )}
+              </details>
+              <p>New chats use these changes. Existing chats keep the original card.</p>
+              {button(
+                "Save changes",
+                async () => {
+                  if (!(form.name ?? more.name).trim()) throw Error("Enter a character name.")
+                  if (Object.keys(form).length) {
+                    await command(
+                      {
+                        op: "card",
+                        command: { op: "update", character: card.id },
+                      },
+                      {
+                        upload: await upload(new Blob([json({ data: form })])),
+                      },
+                    )
+                  }
+                  await done("The app saved the character.")
+                },
+                "primary",
+              )}
+            </>
+          )
+        )
+      case "Remove character":
+        return (
+          card && (
+            <>
+              <h3>{card.name}</h3>
+              <small>{card.id}</small>
+              <p>The app removes this card from your library. Only existing chats keep a copy.</p>
+              {button(
+                "Confirm removal",
+                async () => {
+                  await command({
+                    op: "card",
+                    command: { op: "remove", character: card.id },
+                  })
+                  await done("The app removed the character.")
+                },
+                "danger",
+              )}
+              {button("Cancel", () => close(), "outline")}
+            </>
+          )
+        )
       case "Character":
         return (
           card && (
             <>
               <Portrait name={card.name} card={card} />
               <h3>{card.name}</h3>
-              <p>{card.description}</p>
               {button("New chat", () => startNext(card.id), "primary")}
+              {nav("Edit character", undefined, "Edit character", {
+                character: card.id,
+              })}
+              {button(
+                "Remove character",
+                () => open("Remove character", { character: card.id }),
+                "danger",
+              )}
+              {included &&
+                nav(
+                  "Worldbook library",
+                  (included.name || card.name) + " · " + entryCount(included.count),
+                )}
+              <Prose text={card.description} />
               {inspectBtn("Inspect card", {
                 op: "card",
                 command: { op: "inspect", character: card.id },
@@ -713,9 +1031,15 @@ export function Panel(p: Props) {
                     await command(
                       {
                         op: "card",
-                        command: { op: "export", character: card.id, normalized: form.normalized },
+                        command: {
+                          op: "export",
+                          character: card.id,
+                          normalized: form.normalized,
+                        },
                       },
-                      { upload: form.patch ? await upload(new Blob([form.patch])) : undefined },
+                      {
+                        upload: form.patch ? await upload(new Blob([form.patch])) : undefined,
+                      },
                     ),
                     card.name + (form.normalized ? ".json" : "." + card.format.toLowerCase()),
                   ),
@@ -729,7 +1053,11 @@ export function Panel(p: Props) {
                   download(
                     await command({
                       op: "card",
-                      command: { op: "asset", character: card.id, uri: form.uri },
+                      command: {
+                        op: "asset",
+                        character: card.id,
+                        uri: form.uri,
+                      },
                     }),
                     "asset",
                   ),
@@ -743,7 +1071,7 @@ export function Panel(p: Props) {
           <>
             {nav("Create persona")}
             {h.personas.map((v) => nav(v.name, v.description, "Persona", { persona: v.id }))}
-            {nav("Worldbook library", h.books.length + " books")}
+            {nav("Worldbook library", h.books.length === 1 ? "1 book" : h.books.length + " books")}
           </>
         )
       case "Persona":
@@ -754,7 +1082,10 @@ export function Panel(p: Props) {
               "Export persona",
               async () =>
                 download(
-                  await command({ op: "persona", command: { op: "export", persona: data.persona } }),
+                  await command({
+                    op: "persona",
+                    command: { op: "export", persona: data.persona },
+                  }),
                   "persona.json",
                 ),
               "outline",
@@ -775,7 +1106,11 @@ export function Panel(p: Props) {
               async () => {
                 const r = await command({
                   op: "persona",
-                  command: { op: "create", name: form.name, description: form.description },
+                  command: {
+                    op: "create",
+                    name: form.name,
+                    description: form.description,
+                  },
                 })
                 await refresh()
                 if (names.length && card) open("New chat", { character: card.id, persona: r.id })
@@ -787,7 +1122,7 @@ export function Panel(p: Props) {
         )
       case "New chat":
       case "Identity": {
-        if (!h.cards.length) return nav("Characters")
+        if (!card) return nav("Characters")
         if (!h.personas.length) return nav("Create persona")
         if (!names.length) return nav("Connect provider")
         const greetings = [card.first_mes, ...(card.alternates ?? [])]
@@ -808,10 +1143,16 @@ export function Panel(p: Props) {
               persona,
               (key) => h.personas.find((v) => v.id === key)!.name,
             )}
+            {included && (
+              <small>
+                {card.name} includes {entryCount(included.count)} from{" "}
+                {included.name || "the character worldbook"}.
+              </small>
+            )}
             {title === "New chat" && (
               <>
                 {providerField}
-                {field("model", "Model", model)}
+                {modelField()}
                 <div className="row">
                   <h3>
                     Greeting {greeting + 1} of {greetings.length}
@@ -835,15 +1176,32 @@ export function Panel(p: Props) {
                     </button>
                   </div>
                 </div>
-                <blockquote>{greetings[greeting] || "This character has no greeting."}</blockquote>
+                <blockquote>
+                  <Prose text={greetings[greeting] || "This character has no greeting."} />
+                </blockquote>
               </>
             )}
-            {!!card.diagnostics?.length && <pre>{pretty(card.diagnostics)}</pre>}
+            {!!card.diagnostics?.length && (
+              <details>
+                <summary>Card diagnostics ({card.diagnostics.length})</summary>
+                <pre>{pretty(card.diagnostics)}</pre>
+              </details>
+            )}
+            {card.diagnostics?.some((d) => d.severity === "unsupported") && (
+              <p>
+                This card uses unsupported rules. Review the diagnostics before you allow reduced
+                compatibility.
+              </p>
+            )}
             {toggle("reduced", "Allow reduced compatibility")}
             {button(
               title === "New chat" ? "Start chat" : "Apply to this chat",
               async () => {
-                const fields = { character: card.id, persona, accept_reduced: !!form.reduced }
+                const fields = {
+                  character: card.id,
+                  persona,
+                  accept_reduced: !!form.reduced,
+                }
                 const r = await command({
                   op: "session",
                   command:
@@ -887,16 +1245,35 @@ export function Panel(p: Props) {
                     <input
                       aria-label={"Use " + b.name}
                       type="checkbox"
-                      checked={books.includes(b.id)}
+                      disabled={chatCard?.embedded_book === b.id}
+                      checked={chatCard?.embedded_book === b.id || books.includes(b.id)}
                       onChange={(e) =>
                         setBooks(e.target.checked ? [...books, b.id] : books.filter((x) => x !== b.id))
                       }
                     />
                   )}
-                  {inspectBtn(b.name ?? b.id, {
-                    op: "worldbook",
-                    command: { op: "inspect", worldbook: b.id },
-                  })}
+                  <button
+                    className="line"
+                    onClick={() =>
+                      act(() =>
+                        inspect({
+                          op: "worldbook",
+                          command: { op: "inspect", worldbook: b.id },
+                        }),
+                      )
+                    }
+                  >
+                    <span>
+                      {b.name ?? b.id}
+                      <small>
+                        {entryCount(b.count)}
+                        {title === "Worldbooks" &&
+                          chatCard?.embedded_book === b.id &&
+                          " · Included with " + chatCard.name}
+                      </small>
+                    </span>
+                    <ChevronRight />
+                  </button>
                   {books.indexOf(b.id) > 0 && (
                     <button
                       className="icon"
@@ -934,7 +1311,11 @@ export function Panel(p: Props) {
             {title === "Worldbooks" &&
               button(
                 "Apply to this chat",
-                () => change({ op: "worldbook", command: { op: "bind", session, books } }),
+                () =>
+                  change({
+                    op: "worldbook",
+                    command: { op: "bind", session, books },
+                  }),
                 "primary",
               )}
           </>
@@ -1075,7 +1456,12 @@ export function Panel(p: Props) {
               () =>
                 change({
                   op: "session",
-                  command: { op: "edit", session, at, input: { message: form.text ?? message.text } },
+                  command: {
+                    op: "edit",
+                    session,
+                    at,
+                    input: { message: form.text ?? message.text },
+                  },
                 }),
               "primary",
             )}
@@ -1108,13 +1494,21 @@ export function Panel(p: Props) {
               }
             })}
             {button("Branch into a new chat", async () => {
-              const r = await command({ op: "session", command: { op: "fork", session, at } })
+              const r = await command({
+                op: "session",
+                command: { op: "fork", session, at },
+              })
               await done("The app created a branch.", r.id)
             })}
             {button(c?.hidden.includes(at) ? "Show in prompt" : "Hide from prompt", () =>
               change({
                 op: "session",
-                command: { op: "hide", session, at, show: c?.hidden.includes(at) },
+                command: {
+                  op: "hide",
+                  session,
+                  at,
+                  show: c?.hidden.includes(at),
+                },
               }),
             )}
           </>
@@ -1128,7 +1522,11 @@ export function Panel(p: Props) {
               () =>
                 change({
                   op: "session",
-                  command: { op: "rename", session, title: form.title ?? c?.title ?? "" },
+                  command: {
+                    op: "rename",
+                    session,
+                    title: form.title ?? c?.title ?? "",
+                  },
                 }),
               "primary",
             )}
@@ -1137,15 +1535,15 @@ export function Panel(p: Props) {
       case "Delete chat":
         return (
           <>
-            <p>
-              The app will delete “{c?.title || h.cards.find((x) => x.id === c?.character_id)?.name}”
-              and every branch in this chat.
-            </p>
+            <p>The app will delete “{chatName}” and every branch in this chat.</p>
             {nav("Export")}
             {button(
               "Delete permanently",
               async () => {
-                await command({ op: "session", command: { op: "delete", session } })
+                await command({
+                  op: "session",
+                  command: { op: "delete", session },
+                })
                 await done(
                   "The app deleted the chat.",
                   h.sessions.find((x) => x.id !== session)?.id ?? "",
@@ -1166,7 +1564,11 @@ export function Panel(p: Props) {
                 download(
                   await command({
                     op: "session",
-                    command: { op: "export", session, include_traces: form.traces },
+                    command: {
+                      op: "export",
+                      session,
+                      include_traces: form.traces,
+                    },
                   }),
                   "chat.json",
                 ),
@@ -1192,7 +1594,10 @@ export function Panel(p: Props) {
             {field("generation", "Generation ID", p.page?.last?.id)}
             {inspectBtn("Replay offline", {
               op: "prompt",
-              command: { op: "replay", generation: form.generation ?? p.page?.last?.id },
+              command: {
+                op: "replay",
+                generation: form.generation ?? p.page?.last?.id,
+              },
             })}
           </>
         )
@@ -1211,7 +1616,12 @@ export function Panel(p: Props) {
                 () =>
                   change({
                     op: "memory",
-                    command: { op: "edit", session, summary: form.summary, facts: form.facts },
+                    command: {
+                      op: "edit",
+                      session,
+                      summary: form.summary,
+                      facts: form.facts,
+                    },
                   }),
                 "primary",
               )}
@@ -1219,7 +1629,10 @@ export function Panel(p: Props) {
               {button("Update with the model", async () => {
                 abort.current = new AbortController()
                 await command(
-                  { op: "memory", command: { op: "update", session, if_due: form.due } },
+                  {
+                    op: "memory",
+                    command: { op: "update", session, if_due: form.due },
+                  },
                   {},
                   abort.current.signal,
                 )
@@ -1373,7 +1786,15 @@ export function Panel(p: Props) {
             <p>{data.description}</p>
             <small>Folder · {data.folder}</small>
             {button("Review instructions", async () =>
-              setResult((await call("tools", { op: "skill", session: scope, name: data.name })).text),
+              setResult(
+                (
+                  await call("tools", {
+                    op: "skill",
+                    session: scope,
+                    name: data.name,
+                  })
+                ).text,
+              ),
             )}
           </>
         )
@@ -1426,8 +1847,7 @@ export function Panel(p: Props) {
         return (
           <>
             <p>
-              You must approve this change in the local terminal. The request expires after five
-              minutes.
+              You must approve this change in the local terminal. The request expires after five minutes.
             </p>
             {mcp ? (
               <>
@@ -1462,7 +1882,10 @@ export function Panel(p: Props) {
                         kind: "mcp",
                         name: form.name,
                         ...(form.transport === "Local process"
-                          ? { command: form.command, args: lines(form.args ?? "") }
+                          ? {
+                              command: form.command,
+                              args: lines(form.args ?? ""),
+                            }
                           : { url: form.url }),
                       }
                     : plugin
@@ -1472,7 +1895,11 @@ export function Panel(p: Props) {
                           grants: lines(form.grants ?? ""),
                           trust: !!form.trust,
                         }
-                      : { kind: "skills", path: form.path, remove: !!form.remove },
+                      : {
+                          kind: "skills",
+                          path: form.path,
+                          remove: !!form.remove,
+                        },
                 }),
               "primary",
             )}
@@ -1526,7 +1953,10 @@ export function Panel(p: Props) {
             )}
             {scope &&
               button("Reset to app defaults", () =>
-                change({ op: "session", command: { op: "unset", session, key: "plugins.agent" } }),
+                change({
+                  op: "session",
+                  command: { op: "unset", session, key: "plugins.agent" },
+                }),
               )}
           </>
         )
@@ -1547,9 +1977,15 @@ export function Panel(p: Props) {
           <>
             {nav("Install plugin")}
             {h.installed.map((item) =>
-              nav(item.id, item.enabled ? "On" : "Off", "Plugin", { plugin: item.id, ...item }),
+              nav(item.id, item.enabled ? "On" : "Off", "Plugin", {
+                plugin: item.id,
+                ...item,
+              }),
             )}
-            {inspectBtn("All plugins", { op: "plugin", command: { op: "list" } })}
+            {inspectBtn("All plugins", {
+              op: "plugin",
+              command: { op: "list" },
+            })}
             <h3>Run a command</h3>
             {field("command", "Command name")}
             {field("args", "Arguments (JSON)", "{}", "area")}
@@ -1572,19 +2008,31 @@ export function Panel(p: Props) {
             {button(
               data.enabled ? "Disable" : "Enable",
               () =>
-                change({ op: "plugin", command: { op: data.enabled ? "disable" : "enable", plugin } }),
+                change({
+                  op: "plugin",
+                  command: { op: data.enabled ? "disable" : "enable", plugin },
+                }),
               "primary",
             )}
-            {inspectBtn("Inspect plugin", { op: "plugin", command: { op: "inspect", plugin } })}
+            {inspectBtn("Inspect plugin", {
+              op: "plugin",
+              command: { op: "inspect", plugin },
+            })}
             {field("service", "Service")}
             {button("Bind service", () =>
-              change({ op: "plugin", command: { op: "bind", plugin, service: form.service } }),
+              change({
+                op: "plugin",
+                command: { op: "bind", plugin, service: form.service },
+              }),
             )}
             {button(
               "Uninstall",
               async () => {
                 if (confirm("Remove " + plugin + " from this home?"))
-                  await change({ op: "plugin", command: { op: "uninstall", plugin } })
+                  await change({
+                    op: "plugin",
+                    command: { op: "uninstall", plugin },
+                  })
               },
               "danger",
             )}
@@ -1610,13 +2058,19 @@ export function Panel(p: Props) {
               },
               "primary",
             )}
-            {inspectBtn("Inspect extensions", { op: "extension", command: { op: "list" } })}
+            {inspectBtn("Inspect extensions", {
+              op: "extension",
+              command: { op: "list" },
+            })}
           </>
         )
       case "Configuration":
         return (
           <>
-            {inspectBtn("Safe settings", { op: "config", command: { op: "show" } })}
+            {inspectBtn("Safe settings", {
+              op: "config",
+              command: { op: "show" },
+            })}
             {inspectBtn("Inspect preset", {
               op: "preset",
               command: { op: "inspect", preset: "tavern" },
@@ -1642,7 +2096,10 @@ export function Panel(p: Props) {
           <X />
         </button>
       </header>
-      <div className="panel-body">
+      <div
+        className="panel-body"
+        inert={busy && ["Connect provider", "Provider options", "Edit character"].includes(title)}
+      >
         {content()}
         {result !== undefined && (
           <section className="result">

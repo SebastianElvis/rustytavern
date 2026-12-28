@@ -291,7 +291,8 @@ impl Card {
         }
         validate_document(&self.document)?;
         if serde_json::to_vec(&self.document)?.len() > MAX_JSON_BYTES
-            || self.diagnostics != compatibility(&self.document)
+            || (self.diagnostics != compatibility(&self.document)
+                && self.diagnostics != diagnostics(&self.document, true))
         {
             return Err(Error::new(
                 "invalid_card_identity",
@@ -390,19 +391,36 @@ impl Card {
         &self.original
     }
 
+    fn archive(&self) -> Result<Option<&[u8]>> {
+        Ok(match self.format.as_str() {
+            "charx" => Some(&self.original),
+            "jpeg_charx" => Some(&self.original[jpeg_end(&self.original)?..]),
+            _ => None,
+        })
+    }
+
     pub fn embedded_asset(&self, uri: &str) -> Result<Vec<u8>> {
         self.validate()?;
-        let archive = match self.format.as_str() {
-            "charx" => self.original.as_slice(),
-            "jpeg_charx" => &self.original[jpeg_end(&self.original)?..],
-            _ => {
-                return Err(Error::new(
-                    "unsupported_asset_container",
-                    "The card has no CHARX archive.",
-                ));
-            }
-        };
+        let archive = self.archive()?.ok_or_else(|| {
+            Error::new(
+                "unsupported_asset_container",
+                "The card has no CHARX archive.",
+            )
+        })?;
         charx::asset(archive, uri)
+    }
+
+    pub fn worldbooks(&self) -> Result<Vec<WorldBook>> {
+        let mut books = Vec::new();
+        if let Some(book) = self.data().get("character_book")
+            && let Ok(book) = WorldBook::import(&serde_json::to_vec(book)?)
+        {
+            books.push(book);
+        }
+        if let Some(archive) = self.archive()? {
+            books.extend(charx::worldbooks(archive)?);
+        }
+        Ok(books)
     }
 
     pub fn export_edited(&self, document: &Value) -> Result<Vec<u8>> {
@@ -622,6 +640,11 @@ fn validate_bounds(value: &Value, depth: usize) -> Result<()> {
 }
 
 pub fn compatibility(document: &Value) -> Vec<Diagnostic> {
+    diagnostics(document, false)
+}
+
+/// Older exports include diagnostics for rules that the prompt now supports.
+fn diagnostics(document: &Value, legacy: bool) -> Vec<Diagnostic> {
     let data = &document["data"];
     let mut diagnostics = Vec::new();
     let mut add = |code: &str, field: String, severity: Severity| {
@@ -692,6 +715,26 @@ pub fn compatibility(document: &Value) -> Vec<Diagnostic> {
     if let Some(entries) = book["entries"].as_array() {
         for (i, entry) in entries.iter().enumerate() {
             let base = format!("data.character_book.entries.{i}");
+            let ext = &entry["extensions"];
+            let position = ext["position"].as_u64();
+            if !legacy && !ext["position"].is_null() && !matches!(position, Some(0 | 1 | 4)) {
+                add(
+                    "unsupported_lore_position",
+                    format!("{base}.extensions.position"),
+                    Severity::Unsupported,
+                );
+            }
+            if !legacy
+                && position == Some(4)
+                && !ext["role"].is_null()
+                && !matches!(ext["role"].as_u64(), Some(0..=2))
+            {
+                add(
+                    "unsupported_lore_rule",
+                    format!("{base}.extensions.role"),
+                    Severity::Unsupported,
+                );
+            }
             scan_macros(
                 entry["content"].as_str().unwrap_or_default(),
                 &format!("{base}.content"),
@@ -711,10 +754,21 @@ pub fn compatibility(document: &Value) -> Vec<Diagnostic> {
                 "cooldown",
                 "sticky",
             ] {
-                if let Some(value) = entry.get(key).or_else(|| entry["extensions"].get(key))
+                if let Some(value) = entry.get(key).or_else(|| ext.get(key))
                     && !value.is_null()
                     && value != &Value::Bool(false)
                 {
+                    if !legacy
+                        && match key {
+                            "probability" => value.as_f64() == Some(100.0),
+                            "selectiveLogic" | "selective_logic" => value.as_u64() == Some(0),
+                            "depth" => matches!(position, Some(0 | 1 | 4)) && value.is_u64(),
+                            "delay" | "cooldown" | "sticky" => value.is_u64(),
+                            _ => false,
+                        }
+                    {
+                        continue;
+                    }
                     add(
                         "unsupported_lore_rule",
                         format!("{base}.{key}"),

@@ -15,4 +15,5 @@ CREATE TABLE IF NOT EXISTS media_jobs(
 );
 CREATE INDEX IF NOT EXISTS media_session ON media_jobs(session_id,message_id);
 CREATE INDEX IF NOT EXISTS media_status ON media_jobs(json_extract(payload,'$.status'));
-PRAGMA user_version=6;
+CREATE TABLE IF NOT EXISTS removed_cards(id TEXT PRIMARY KEY REFERENCES cards(id) ON DELETE CASCADE);
+PRAGMA user_version=7;

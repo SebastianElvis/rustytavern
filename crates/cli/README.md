@@ -7,6 +7,9 @@ The crate builds `rustytavern-cli` and `rustytavernd`. The [local build](../../d
 The CLI opens an interactive conversation by default.
 Slash commands open configuration forms and selectors.
 Script commands expose the same typed operations.
+The provider menu includes OpenUncensored.
+Use `config provider --test` to list models before you save a profile.
+Use `card update` and `card remove` to manage the library.
 The [terminal guide](../../docs/user-guide.md#interactive-terminal) defines user tasks and keys.
 
 ## Design

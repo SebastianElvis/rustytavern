@@ -390,7 +390,7 @@ This rule preserves existing state.
 
 The host stores a schema marker in `@state-schema/PLUGIN_ID`. The marker key is `schema`.
 The payload is the schema number. A plugin ID cannot contain `@` or `/`.
-A plugin cannot claim that host namespace through its manifest. The database uses schema version 6.
+A plugin cannot claim that host namespace through its manifest. The database uses schema version 7.
 The marker uses the existing `plugin_state` table.
 
 ### Native host commands
