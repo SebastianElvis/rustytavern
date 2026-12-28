@@ -34,7 +34,8 @@ A browser catalog override must use the configured origin when the profile has a
 | Model discovery | The library fetches and filters advertised model capabilities. The CLI and browser offer model selectors. | Integrated checks remain pending. Advertisements do not prove model behavior. |
 | Tools, MCP, and skills | The essential [agent driver](../crates/tavern/README.md#agent-and-tools) runs a bounded tool loop on OpenRouter and custom adapters. Separate tool plugins connect stdio and HTTP MCP servers through `rmcp` and add Agent Skills. | Durable tool records, saved continuations for each tool step, and per-character skill selection remain pending. |
 | Web search and fetch | The provider runs its native web search tool. The essential `web_fetch` tool reads public HTTPS pages through the scoped host fetcher. | A custom endpoint has no web search. |
-| Voice and image input | The provider contract accepts text only. | Typed media inputs, storage, permissions, and adapters remain pending. |
+| Image and video | Both clients support generation. The browser shows files in the chat. | The user must enable sharing for each file. The chat model must support that input. |
+| Voice | The chat accepts text. | Voice input remains pending. |
 | Speech and realtime audio | The runtime has no audio operation. | Recognition, synthesis, and realtime sessions remain pending. |
 | Image generation | The runtime has no image generation operation. | Typed generation operations and artifact storage remain pending. |
 | Embeddings and reranking | The runtime has no dedicated operations. | Typed operations and adapters remain pending. |
@@ -74,14 +75,14 @@ Reduced-profile acceptance preserves unsupported fields without execution or cap
 
 The one-pass macro evaluator supports `{{char}}`, `{{user}}`, and scoped `{{original}}`. The transcript remains literal.
 Examples require character or user speaker prefixes; other text returns `invalid_examples`. Lore supports constants, literal primary keys, any-match secondary selection, deterministic order, and before/after-character placement.
-Recursive, timed, probabilistic, script, and regex rules remain unsupported. A provider can reject a locally estimated context.
+The profile does not support recursion, random activation, scripts or regular expressions. A provider can reject a locally estimated context.
 
 ### Open acceptance work
 
 Selected assertions do not close the full requirement audit. Isolated Linux checks import cards from Chub and RisuRealm twice through real HTTPS.
 Those checks use a public DNS snapshot and the unchanged source policy. The local host DNS returns restricted addresses that the source policy rejects.
 Unix process tests cover cancellation, shutdown, child cleanup, queues, frames, callbacks, and blocked pipes. Windows process cleanup still needs validation.
-Database tests cover upgrades from earlier versions to version 6, rollback, and future-marker rejection. Worldbook tests cover bindings, immutable snapshots, replay, restart, limits, and version 4 archives.
+Database tests cover upgrades to version 7, rollback, and future-marker rejection. Worldbook tests cover bindings, immutable snapshots, replay, restart, limits, and version 4 archives.
 The version 4 JSON schema validates version 4 worldbook archives. The historical version 3 schema does not.
 
 The private corpus contains 31 frozen public card artifacts from six repository publishers. The corpus includes 30 syntactically valid JSON documents from GitHub hosting.

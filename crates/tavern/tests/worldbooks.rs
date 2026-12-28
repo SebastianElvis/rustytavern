@@ -390,37 +390,44 @@ async fn unsupported_rules_require_explicit_acceptance_and_native_books_remain_a
     assert!(store.generations(&session.id).unwrap().is_empty());
 }
 #[test]
-fn version_four_database_migration_retains_cards_and_adds_worldbooks() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("sessions.sqlite3");
-    let store = SqliteStore::open(&path).unwrap();
-    let session = target(&store, vec![]);
-    let mut document = store.card(&session.character_id).unwrap().document;
-    document["data"]["character_book"] =
-        json!({"entries":[{"content":"The tide rises.", "constant":true}]});
-    store
-        .save_card(&Card::import(&serde_json::to_vec(&document).unwrap()).unwrap())
-        .unwrap();
-    drop(store);
-    let connection = rusqlite::Connection::open(&path).unwrap();
-    connection
-        .execute_batch("DROP TABLE worldbooks; PRAGMA user_version=4;")
-        .unwrap();
-    drop(connection);
-    let store = SqliteStore::open(&path).unwrap();
-    store.card(&session.character_id).unwrap();
-    assert_eq!(store.list("worldbook").unwrap().len(), 1);
-    let book = book("The harbor.");
-    store.save_worldbook(&book).unwrap();
-    assert_eq!(store.worldbook(book.id()).unwrap().id(), book.id());
-    drop(store);
-    let connection = rusqlite::Connection::open(path).unwrap();
-    assert_eq!(
+fn database_migrations_retain_cards_and_add_worldbooks() {
+    for setup in [
+        "DROP TABLE worldbooks; PRAGMA user_version=4;",
+        "DELETE FROM worldbooks; PRAGMA user_version=6;",
+    ] {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("sessions.sqlite3");
+        let store = SqliteStore::open(&path).unwrap();
+        let session = target(&store, vec![]);
+        let mut document = store.card(&session.character_id).unwrap().document;
+        document["data"]["character_book"] =
+            json!({"entries":[{"content":"The tide rises.", "constant":true}]});
+        store
+            .save_card(&Card::import(&serde_json::to_vec(&document).unwrap()).unwrap())
+            .unwrap();
+        drop(store);
+        let connection = rusqlite::Connection::open(&path).unwrap();
         connection
-            .pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
-            .unwrap(),
-        6
-    );
+            .execute_batch("DROP TABLE removed_cards")
+            .unwrap();
+        connection.execute_batch(setup).unwrap();
+        drop(connection);
+        let store = SqliteStore::open(&path).unwrap();
+        store.card(&session.character_id).unwrap();
+        assert!(store.removed_cards().unwrap().is_empty());
+        assert_eq!(store.list("worldbook").unwrap().len(), 1);
+        let book = book("The harbor.");
+        store.save_worldbook(&book).unwrap();
+        assert_eq!(store.worldbook(book.id()).unwrap().id(), book.id());
+        drop(store);
+        let connection = rusqlite::Connection::open(path).unwrap();
+        assert_eq!(
+            connection
+                .pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
+                .unwrap(),
+            7
+        );
+    }
 }
 
 #[tokio::test]

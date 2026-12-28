@@ -255,6 +255,7 @@ pub(super) fn prepare(
     }
     apply_parameters(&mut body, config)?;
     Ok(PreparedRequest {
+        attachments: Vec::new(),
         contract_id: config.kind.capabilities().contract_id.into(),
         protocol: config.kind,
         endpoint,

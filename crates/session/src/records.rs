@@ -269,6 +269,8 @@ pub struct Generation {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionExport {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub media: Vec<rustytavern_core::media::MediaJob>,
     pub schema_version: u32,
     pub session: Session,
     pub includes_prompt_traces: bool,
@@ -333,10 +335,10 @@ impl SessionExport {
     }
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let header: ExportHeader = serde_json::from_slice(bytes)?;
-        if !matches!(header.schema_version, 2..=4) {
+        if !matches!(header.schema_version, 2..=5) {
             return Err(Error::new(
                 "unsupported_export_schema",
-                "The session export requires schema version 2, 3, or 4.",
+                "The session export requires schema version 2, 3, 4, or 5.",
             ));
         }
         let export: Self = serde_json::from_slice(bytes)?;
@@ -351,7 +353,8 @@ impl SessionExport {
                 "The session export has invalid identities, references, or trace settings.",
             )
         };
-        if !matches!(self.schema_version, 2..=4)
+        if !matches!(self.schema_version, 2..=5)
+            || self.schema_version < 5 && !self.media.is_empty()
             || self.session.id.is_empty()
             || self.session.version < 0
             || self.schema_version < 4 && !self.worldbooks.is_empty()
@@ -435,6 +438,19 @@ impl SessionExport {
                 .any(|id| !messages.contains_key(id.as_str()))
         {
             return Err(invalid());
+        }
+        let mut media = BTreeSet::new();
+        for job in &self.media {
+            if job.session_id != self.session.id
+                || !messages.contains_key(job.message_id.as_str())
+                || !media.insert(&job.id)
+                || (job.status == rustytavern_core::media::Status::Completed) != job.asset.is_some()
+                || job.asset.as_ref().is_some_and(|a| {
+                    a.sha256.len() != 64 || !a.sha256.bytes().all(|b| b.is_ascii_hexdigit())
+                })
+            {
+                return Err(invalid());
+            }
         }
         let mut generations = BTreeSet::new();
         for generation in &self.generations {

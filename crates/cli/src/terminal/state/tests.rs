@@ -37,6 +37,19 @@ fn slash_input_opens_controls_without_creating_a_conversation() {
 }
 
 #[test]
+fn media_shortcuts_use_the_active_session_and_keep_the_prompt() {
+    let home = tempfile::tempdir().unwrap();
+    let mut ui = Ui::open(home.path().into()).unwrap();
+    ui.preferences.session = Some("here".into());
+    for kind in ["image", "video"] {
+        key(&mut ui, &format!("/{kind} A moving sail"));
+        assert!(
+            matches!(ui.pending.take(),Some(Job::Command(Command::Media{command:MediaCommand::Generate{session,kind:output,prompt:Some(prompt),..}},_)) if session=="here" && output==kind && prompt=="A moving sail")
+        );
+    }
+}
+
+#[test]
 fn invalid_forms_keep_their_input_and_error_visible() {
     let directory = tempfile::tempdir().unwrap();
     let mut ui = Ui::open(directory.path().into()).unwrap();

@@ -32,10 +32,11 @@ pub const ESSENTIAL_OWNER: &str = "core-product";
 #[derive(Clone)]
 pub struct Environment {
     pub store: Arc<dyn StoreBackend>,
+    pub(crate) media: Option<Arc<crate::config::Application>>,
 }
 impl Environment {
     pub fn new(store: Arc<dyn StoreBackend>) -> Self {
-        Self { store }
+        Self { store, media: None }
     }
 }
 
@@ -84,6 +85,14 @@ impl RuntimePlugin for Builtin {
             }
             "store.sqlite" => context.register("store/1", Arc::new(self.environment.store.clone())),
             "driver.agent" => drivers::agent(context, configuration),
+            "tools.media" => {
+                context.authorize("media.generate")?;
+                let app =
+                    self.environment.media.clone().ok_or_else(|| {
+                        Error::new("capability_denied", "Enable media tools first.")
+                    })?;
+                tools::media(context, app)
+            }
             "tools.web" => tools::web::activate(context),
             "tools.skills" => tools::skills::activate(context, configuration),
             #[cfg(feature = "mcp")]
@@ -169,8 +178,17 @@ pub fn essential(
     environment: &Environment,
     configuration: &BTreeMap<String, Value>,
 ) -> Result<Vec<Builtin>> {
-    rows()
-        .into_iter()
+    let mut rows = rows();
+    if environment.media.is_some() {
+        rows.push((
+            "media",
+            "tools.media",
+            "tools.media/1",
+            vec!["media.generate"],
+            vec![],
+        ));
+    }
+    rows.into_iter()
         .map(|(id, factory, service, capabilities, slots)| {
             let configuration = configuration.get(id).cloned().unwrap_or_else(|| json!({}));
             let manifest = PluginManifest {

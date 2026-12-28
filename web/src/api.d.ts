@@ -214,6 +214,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/media/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The operation succeeded. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/media/{id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The operation succeeded. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/pair": {
         parameters: {
             query?: never;
@@ -436,6 +506,10 @@ export interface components {
             op: "export";
         };
         Command: {
+            command: components["schemas"]["MediaCommand"];
+            /** @constant */
+            op: "media";
+        } | {
             command: components["schemas"]["ModelCommand"];
             /** @constant */
             op: "model";
@@ -532,6 +606,67 @@ export interface components {
         ExtensionCommand: {
             /** @constant */
             op: "list";
+        };
+        MediaCommand: {
+            only?: string | null;
+            /** @constant */
+            op: "setup";
+            provider: string;
+        } | {
+            /** @constant */
+            op: "models";
+            profile: string;
+        } | {
+            kind: string;
+            message?: string | null;
+            negative?: string | null;
+            /** @constant */
+            op: "generate";
+            /** @default false */
+            preview?: boolean;
+            profile?: string | null;
+            prompt?: string | null;
+            /** Format: uint64 */
+            seed?: number | null;
+            session: string;
+            /** @description The source is an image job ID, portrait, or a card asset URI. */
+            source?: string | null;
+            style?: string | null;
+        } | {
+            appearance?: string | null;
+            character: string;
+            negative?: string | null;
+            /** @constant */
+            op: "character";
+            reference?: string | null;
+            style?: string | null;
+        } | {
+            /** @constant */
+            op: "list";
+            session: string;
+        } | {
+            id: string;
+            /** @constant */
+            op: "status";
+        } | {
+            id: string;
+            /** @constant */
+            op: "cancel";
+        } | {
+            id: string;
+            /** @default false */
+            off?: boolean;
+            /** @constant */
+            op: "share";
+        } | {
+            message?: string | null;
+            /** @constant */
+            op: "import";
+            session: string;
+        } | {
+            id: string;
+            /** @constant */
+            op: "export";
         };
         MemoryCommand: {
             /** @constant */

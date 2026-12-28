@@ -1,4 +1,4 @@
-use super::{PluginStateSnapshot, Preparation, StoreBackend, Submit, new_id};
+use super::{MediaJob, PluginStateSnapshot, Preparation, Status, StoreBackend, Submit, new_id};
 use crate::prompt::expand;
 use crate::{
     Generation, GenerationMode, GenerationStatus, Message, Persona, PluginStateRevision, Role,
@@ -34,7 +34,7 @@ impl SqliteStore {
         connection.busy_timeout(std::time::Duration::from_millis(1500))?;
         connection.pragma_update(None, "foreign_keys", "ON")?;
         let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version > 6 {
+        if version > 7 {
             return Err(Error::new(
                 "future_schema",
                 "The database requires a newer RustyTavern version.",
@@ -42,7 +42,7 @@ impl SqliteStore {
         }
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         transaction.execute_batch(include_str!("schema.sql"))?;
-        if version < 6 {
+        if version < 7 {
             let mut query = transaction.prepare("SELECT payload FROM cards")?;
             for row in query.query_map([], |row| row.get::<_, String>(0))? {
                 let card: Card = decode(row?)?;
@@ -163,7 +163,9 @@ impl SqliteStore {
             let alternatives = siblings
                 .query_map(params![id, parent], |r| r.get::<_, String>(0))?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
-            page.push(json!({"id":node,"parent_id":parent,"role":decode::<Role>(role)?,"text":text,"generation_id":generation,"alternatives":alternatives}));
+            let media=tx.prepare_cached("SELECT payload FROM media_jobs WHERE session_id=?1 AND message_id=?2 ORDER BY rowid")?
+                .query_map(params![id,node],|row|row.get(0))?.map(|r|decode(r?)).collect::<Result<Vec<MediaJob>>>()?;
+            page.push(json!({"media":media,"id":node,"parent_id":parent,"role":decode::<Role>(role)?,"text":text,"generation_id":generation,"alternatives":alternatives}));
             cursor = parent;
             if page.len() == 50 {
                 break;
@@ -374,6 +376,46 @@ fn recover_expired(connection: &Connection, session: &str, now: i64) -> Result<u
 }
 
 impl StoreBackend for SqliteStore {
+    fn save_media(&self, job: &MediaJob, previous: Option<Status>) -> Result<()> {
+        let c = self.lock()?;
+        let n = if let Some(status) = previous {
+            c.execute(
+                "UPDATE media_jobs SET payload=?2 WHERE id=?1 AND session_id=?4 AND message_id=?5
+                 AND json_extract(payload,'$.status')=json_extract(?3,'$')",
+                params![
+                    job.id,
+                    encode(job)?,
+                    encode(&status)?,
+                    job.session_id,
+                    job.message_id
+                ],
+            )?
+        } else {
+            if job.origin != "tool" {
+                self.check(&c, &job.session_id, false)?;
+            }
+            c.execute("INSERT INTO media_jobs SELECT ?1,session_id,id,?4 FROM messages WHERE session_id=?2 AND id=?3",params![job.id,job.session_id,job.message_id,encode(job)?])?
+        };
+        if n != 1 {
+            return Err(conflict());
+        }
+        Ok(())
+    }
+    fn media_job(&self, id: &str) -> Result<MediaJob> {
+        read_payload(&*self.lock()?, "media_jobs", id)
+    }
+    fn media_jobs(&self, session: Option<&str>) -> Result<Vec<MediaJob>> {
+        let c = self.lock()?;
+        let mut q=c.prepare(if session.is_some() {
+            "SELECT payload FROM media_jobs WHERE session_id=?1 ORDER BY rowid"
+        }else{
+            "SELECT payload FROM media_jobs WHERE ?1 IS NULL AND json_extract(payload,'$.status') IN ('queued','running') ORDER BY rowid"
+        })?;
+        q.query_map([session], |r| r.get(0))?
+            .map(|r| decode(r?))
+            .collect()
+    }
+
     fn save_worldbook(&self, book: &WorldBook) -> Result<()> {
         book.validate()?;
         insert_book(&*self.lock()?, book)
@@ -930,6 +972,11 @@ impl StoreBackend for SqliteStore {
                 generation_id: None,
             };
             insert_message(&transaction, &session.id, &copy)?;
+            transaction.execute(
+                "INSERT INTO media_jobs SELECT ?1||id,?2,?3,json_set(payload,'$.id',?1||id,'$.session_id',?2,'$.message_id',?3,'$.send_to_model',json('false'))
+                 FROM media_jobs WHERE message_id=?4 AND json_extract(payload,'$.status')='completed'",
+                params![new_id("fork"),session.id,copy.id,message.id],
+            )?;
             if hidden.contains(&message.id) {
                 session.hidden.push(copy.id.clone());
             }
@@ -1195,9 +1242,15 @@ impl StoreBackend for SqliteStore {
                 });
             }
         }
+        let media = transaction
+            .prepare("SELECT payload FROM media_jobs WHERE session_id=?1 ORDER BY rowid")?
+            .query_map([id], |row| row.get(0))?
+            .map(|r| decode(r?))
+            .collect::<Result<Vec<MediaJob>>>()?;
         transaction.commit()?;
         Ok(SessionExport {
-            schema_version: 4,
+            schema_version: if media.is_empty() { 4 } else { 5 },
+            media,
             includes_prompt_traces: include_traces,
             session,
             characters,

@@ -19,3 +19,6 @@ cargo build --locked -p rustytavern-cli
 cargo test --locked -p rustytavern-cli --test daemon
 cargo run --locked -q -p rustytavern-server --example openapi
 ```
+
+The daemon runs up to four media jobs. It resumes jobs with provider IDs after a restart.
+See [Images and videos](../../docs/user-guide.md#images-and-videos).

@@ -24,6 +24,14 @@ use crate::{
 #[async_trait]
 pub trait AgentTool: Send + Sync {
     fn definition(&self) -> ToolDefinition;
+    async fn call_for(
+        &self,
+        _generation: &str,
+        arguments: Value,
+        cancellation: CancellationToken,
+    ) -> Result<String> {
+        self.call(arguments, cancellation).await
+    }
     async fn call(&self, arguments: Value, cancellation: CancellationToken) -> Result<String>;
 }
 
@@ -95,6 +103,7 @@ pub(super) fn bridge(
         "invalid_provider_tool",
         "The tool name is empty.",
     ))?;
+    let generation = generation_id.clone();
     let emit = move |sink: &EventSink, kind: &str, text: String| {
         let mut event = RuntimeEvent::new(kind, &generation_id);
         event.text = Some(text);
@@ -112,9 +121,10 @@ pub(super) fn bridge(
                 emit.clone(),
             );
             let name = definition.name.clone();
+            let generation = generation.clone();
             Box::pin(async move {
                 emit(&sink, "tool_call", format!("{name} {arguments}"));
-                let mut content = match tool.call(arguments, cancellation).await {
+                let mut content = match tool.call_for(&generation, arguments, cancellation).await {
                     Ok(content) => content,
                     Err(error) if error.code == "cancelled" => {
                         return Err(ToolExecutionError::cancelled(error.message));

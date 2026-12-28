@@ -8,6 +8,16 @@ The project uses [Semantic Versioning](https://semver.org/). Before version 1.0.
 
 ### Added
 
+- Users can test provider connections and search model lists. The app supports OpenUncensored.
+- Users can edit or remove characters. Chats keep their original cards.
+- Card imports add compatible worldbooks to the library.
+- The browser separates app settings from chat settings.
+- The browser shows error details and renders Markdown in cards and replies.
+- The **Continue** button extends a reply without a new user message.
+
+- Users can generate images and videos from the current chat. Each model is optional.
+- The browser shows media progress and a cancel button.
+
 - The `rustytavernd` daemon serves the terminal and browser on one computer.
 - Run `rtcli web` to open the browser. Run `rtcli stop` to stop the daemon.
 - The browser supports character chats, model selection, skills, MCP servers and tool approvals.
@@ -19,6 +29,12 @@ The project uses [Semantic Versioning](https://semver.org/). Before version 1.0.
 - A version 4 session export schema that describes worldbook archives.
 
 ### Changed
+
+- The browser counts activity steps and shows the number of updates.
+- The prompt compiler supports lore timing and insertion depth.
+
+- The browser shows user chat bubbles on the left and character chat bubbles on the right.
+- The store upgrades the database to version 7. Session exports with media use version 5.
 
 - The `rustytavern-cli` client starts the daemon when necessary.
 - Local builds and release archives include the `rtcli` and `rtd` aliases.
@@ -33,6 +49,13 @@ The project uses [Semantic Versioning](https://semver.org/). Before version 1.0.
 ## 0.1.0
 
 ### Added
+
+- Users can test provider connections and search model lists. The app supports OpenUncensored.
+- Users can edit or remove characters. Chats keep their original cards.
+- Card imports add compatible worldbooks to the library.
+- The browser separates app settings from chat settings.
+- The browser shows error details and renders Markdown in cards and replies.
+- The **Continue** button extends a reply without a new user message.
 
 - Character cards in PNG, JSON, and CHARX formats, with Chub and RisuRealm sources.
 - Worldbooks, personas, custom prompt blocks, prefill, and preset import.

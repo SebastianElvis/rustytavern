@@ -128,3 +128,30 @@ model = "deepseek"
     );
     assert_eq!(config.model, "deepseek");
 }
+
+#[test]
+fn media_settings_keep_credentials_local() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    std::fs::write(
+        &path,
+        format!("{TEXT}\n[media.providers.draw]\nkind='openrouter'\napi_key='private-fixture'"),
+    )
+    .unwrap();
+    let config = Configuration::load(&path).unwrap();
+    assert!(
+        !config
+            .redacted()
+            .unwrap()
+            .to_string()
+            .contains("private-fixture")
+    );
+    config.save(&path).unwrap();
+    let config = Configuration::load(&path).unwrap();
+    let keys = ConfigCredentials::new(&config);
+    assert_eq!(
+        keys.resolve("media_config:draw").unwrap(),
+        "private-fixture"
+    );
+    assert!(keys.resolve("config:draw").is_err());
+}

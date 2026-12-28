@@ -457,7 +457,7 @@ fn schema_upgrade_preserves_old_rows_and_a_failed_upgrade_rolls_back() {
         connection
             .pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
             .unwrap(),
-        6
+        7
     );
     drop(connection);
     let broken = directory.path().join("broken.sqlite3");
@@ -500,7 +500,7 @@ fn schema_upgrade_preserves_old_rows_and_a_failed_upgrade_rolls_back() {
             )
             .unwrap()
     );
-    connection.pragma_update(None, "user_version", 7).unwrap();
+    connection.pragma_update(None, "user_version", 8).unwrap();
     drop(connection);
     assert_eq!(
         SqliteStore::open(&broken).err().unwrap().code,

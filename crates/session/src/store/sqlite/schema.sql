@@ -7,5 +7,13 @@ CREATE TABLE IF NOT EXISTS generations(id TEXT PRIMARY KEY, session_id TEXT NOT 
 CREATE TABLE IF NOT EXISTS plugin_state(namespace TEXT NOT NULL, key TEXT NOT NULL, revision INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(namespace,key,revision));
 CREATE INDEX IF NOT EXISTS message_session ON messages(session_id,seq);
 CREATE INDEX IF NOT EXISTS generation_session ON generations(session_id);
+CREATE TABLE IF NOT EXISTS media_jobs(
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    payload TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS media_session ON media_jobs(session_id,message_id);
+CREATE INDEX IF NOT EXISTS media_status ON media_jobs(json_extract(payload,'$.status'));
 CREATE TABLE IF NOT EXISTS removed_cards(id TEXT PRIMARY KEY REFERENCES cards(id) ON DELETE CASCADE);
-PRAGMA user_version=6;
+PRAGMA user_version=7;

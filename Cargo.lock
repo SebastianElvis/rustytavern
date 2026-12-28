@@ -3264,14 +3264,18 @@ name = "rustytavern"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "base64 0.23.1",
  "clap",
  "crc32fast",
  "futures-util",
  "http",
+ "image",
  "jsonschema",
+ "reqwest",
  "rig-agent",
  "rig-cassette",
  "rig-core",
+ "rig-reqwest",
  "rig-rmcp",
  "rmcp",
  "rusqlite",

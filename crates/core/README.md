@@ -31,3 +31,6 @@ cargo run --locked -p rustytavern-core --example formats
 ```sh
 cargo test --locked -p rustytavern-core
 ```
+
+The `media` module defines image and video jobs and file metadata.
+See [Images and videos](../../docs/user-guide.md#images-and-videos).

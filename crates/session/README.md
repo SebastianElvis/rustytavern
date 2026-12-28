@@ -16,7 +16,7 @@ The crate owns conversation records, pure prompt compilation, and durable storag
 
 Prompt compilation performs no network or database operation.
 The storage contract stays independent of the SQLite implementation.
-The SQLite module owns transactions, migrations, fencing, and the [SQL schema](src/store/sqlite/schema.sql). The current schema version is 6.
+The SQLite module owns transactions, migrations, fencing, and the [SQL schema](src/store/sqlite/schema.sql). The current schema version is 7.
 The store keeps card revisions that chats still use.
 The store saves each card and its worldbooks in one transaction. The prompt compiler uses the character book once.
 The prompt compiler computes lore depth and timing from the current branch.
@@ -29,3 +29,6 @@ cargo test --locked -p rustytavern --test foundation --test prompt_phases --test
 ```
 
 The [worldbook guide](../../docs/user-guide.md#worldbooks) defines archive storage, session bindings, and prompt profile support.
+
+Schema 6 stores media jobs by session and message. Version 5 exports include media metadata.
+See [Images and videos](../../docs/user-guide.md#images-and-videos).

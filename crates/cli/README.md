@@ -45,3 +45,6 @@ cargo run --locked -p rustytavern-cli
 ```
 
 The [worldbook guide](../../docs/user-guide.md#worldbooks) defines archive storage, session bindings, and prompt profile support.
+
+Use `media generate` in scripts. Use `/image`, `/video` and `/media` in the terminal.
+See [Images and videos](../../docs/user-guide.md#images-and-videos).

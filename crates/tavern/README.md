@@ -108,3 +108,7 @@ cargo run --locked -p rustytavern --example native_plugin
 ```
 
 The version 4 session export schema accepts the worldbook archives retained across session revisions and CHARX cards that use the default decoder.
+
+Chat needs no media profile. You can configure each output type separately.
+Use `Application::prepare_media` to compose a scene. Save the job with `store.save_media(&job, None)`. The daemon or a library caller runs `Application::run_media`.
+See [Images and videos](../../docs/user-guide.md#images-and-videos).

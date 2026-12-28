@@ -27,6 +27,8 @@ pub const SESSION_SETTINGS: &str = "rustytavern.session";
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Configuration {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub media: Option<crate::media::MediaConfig>,
     /// The provider profile for new chats.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_provider: Option<String>,
@@ -115,12 +117,8 @@ impl Configuration {
         let text = String::from_utf8(rustytavern_core::bounded_read(path, 1024 * 1024)?).map_err(
             Error::context("configuration", "The configuration is not UTF-8."),
         )?;
-        let mut config: Self = toml_edit::de::from_str(&text).map_err(|error| {
-            Error::new(
-                "configuration",
-                format!("The configuration is invalid: {error}"),
-            )
-        })?;
+        let mut config: Self = toml_edit::de::from_str(&text)
+            .map_err(|_| Error::new("configuration", "The configuration is invalid."))?;
         for profile in config.providers.values_mut() {
             let settings = &mut profile.settings;
             settings.api_key_env = None;
@@ -182,7 +180,10 @@ impl Configuration {
     /// The method hides each API key and MCP server environment value.
     pub fn redacted(&self) -> Result<Value> {
         let mut value = serde_json::to_value(self)?;
-        if let Some(providers) = value.get_mut("providers").and_then(Value::as_object_mut) {
+        for path in ["/providers", "/media/providers"] {
+            let Some(providers) = value.pointer_mut(path).and_then(Value::as_object_mut) else {
+                continue;
+            };
             for provider in providers.values_mut() {
                 if provider.get("api_key").is_some() {
                     provider["api_key"] = json!("<hidden>");
@@ -339,8 +340,16 @@ impl Application {
         &self,
         config: &Configuration,
     ) -> Result<Arc<tokio::sync::Mutex<crate::plugin::PluginRegistry>>> {
+        let mut environment = crate::plugins::Environment::new(self.store.clone());
+        if config.media.as_ref().is_some_and(|m| m.tools) {
+            environment.media = Some(Arc::new(Self {
+                home: self.home.clone(),
+                config: config.clone(),
+                store: self.store.clone(),
+            }));
+        }
         crate::plugins::registry(
-            &crate::plugins::Environment::new(self.store.clone()),
+            &environment,
             &config.plugins.essential_configuration(&self.home),
         )
         .await
@@ -369,7 +378,7 @@ impl Application {
             )
         })
     }
-    /// The method sets or removes one dotted `plugins` key for one session.
+    /// The method changes one plugin setting or media default for one session.
     pub fn set_session_setting(
         &self,
         session: &str,
@@ -389,15 +398,46 @@ impl Application {
     ) -> Result<Value> {
         self.store.session(session)?;
         let path = key.split('.').collect::<Vec<_>>();
-        if path.len() < 2 || path[0] != "plugins" || path.iter().any(|part| part.is_empty()) {
+        let media = matches!(
+            path.as_slice(),
+            [
+                "media",
+                "default_image_profile"
+                    | "default_video_profile"
+                    | "default_style"
+                    | "auto_illustrate"
+            ]
+        );
+        if !media
+            && (path.len() < 2 || path[0] != "plugins" || path.iter().any(|part| part.is_empty()))
+        {
             return Err(Error::new(
                 "invalid_session_setting",
-                "A session setting key starts with plugins, for example plugins.enabled.",
+                "The session accepts plugin settings and media defaults.",
             ));
         }
         let mut settings = self.session_settings(session)?;
         set_path(&mut settings, &path, value);
-        self.merged(&settings)?;
+        let config = self.merged(&settings)?;
+        if media && let Some(m) = config.media {
+            use crate::media::MediaKind::*;
+            for kind in [Image, Video] {
+                if let Some(name) = m.default_profile(kind)
+                    && !m.profiles.get(name).is_some_and(|p| p.modality == kind)
+                {
+                    return Err(Error::new(
+                        "invalid_session_setting",
+                        "The media profile does not match the output type.",
+                    ));
+                }
+            }
+            if m.default_style.is_some_and(|s| !m.styles.contains_key(&s)) {
+                return Err(Error::new(
+                    "invalid_session_setting",
+                    "The media style does not exist.",
+                ));
+            }
+        }
 
         Ok(settings)
     }
@@ -417,7 +457,16 @@ impl ConfigCredentials {
             config
                 .providers
                 .iter()
-                .filter_map(|(name, p)| Some((name.clone(), p.api_key.clone()?)))
+                .filter_map(|(name, p)| Some((format!("config:{name}"), p.api_key.clone()?)))
+                .chain(
+                    config
+                        .media
+                        .iter()
+                        .flat_map(|m| &m.providers)
+                        .filter_map(|(name, p)| {
+                            Some((format!("media_config:{name}"), p.api_key.clone()?))
+                        }),
+                )
                 .collect(),
         )
     }
@@ -425,12 +474,16 @@ impl ConfigCredentials {
 impl CredentialResolver for ConfigCredentials {
     fn resolve(&self, reference: &str) -> Result<String> {
         let name = reference.strip_prefix("config:").unwrap_or(reference);
-        self.0.get(name).cloned().ok_or_else(|| {
-            Error::new(
-                "configuration",
-                format!("The provider profile {name} has no API key. Use /provider."),
-            )
-        })
+        self.0
+            .get(reference)
+            .or_else(|| self.0.get(&format!("config:{reference}")))
+            .cloned()
+            .ok_or_else(|| {
+                Error::new(
+                    "configuration",
+                    format!("The provider profile {name} has no API key. Use /provider."),
+                )
+            })
     }
 }
 

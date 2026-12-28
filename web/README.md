@@ -23,10 +23,15 @@ The worldbook library shows the books that cards include.
 **Continue** extends a greeting or reply when the message box is empty.
 **Activity** counts steps. Expand **Activity** to see the update count.
 
+The chat shows your messages on the left and character replies on the right.
+Chat requires no image or video model. You can configure either model or both.
+Select **Media** in the composer to [generate an image or a video](../docs/user-guide.md#images-and-videos).
+The chat shows the elapsed time and the progress that the provider reports.
+
 ## Tests
 
 The test creates a temporary home. It uses a local model fixture.
-It requires the debug binaries, the browser build and Python 3 for the local MCP fixture.
+It requires the debug binaries, the browser build and Python 3 for the local MCP fixture. The [media tests](tests/media.spec.ts) use FFmpeg and ffprobe.
 
 ```sh
 cd web

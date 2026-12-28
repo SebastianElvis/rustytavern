@@ -74,6 +74,12 @@ pub async fn execute(home: &std::path::Path, mut command: Command) -> Result<Val
     let mut output = None;
     let mut record = json!({});
     match &mut command {
+        Command::Media {
+            command: MediaCommand::Export { output: path, .. },
+        } => output = Some(path.clone()),
+        Command::Media {
+            command: MediaCommand::Import { path, .. },
+        } => upload = Some(STANDARD.encode(read_bytes(path, 32 << 20)?)),
         Command::Web => {
             let res = client.post("control/web", &json!({})).await?;
             rustytavern_server::open_browser(res["url"].as_str().ok_or_else(invalid)?)?;

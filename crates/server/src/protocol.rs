@@ -21,6 +21,10 @@ pub const DISCOVERY: &str = ".rustytavern-server.json";
 #[derive(Subcommand, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Command {
+    Media {
+        #[command(subcommand)]
+        command: MediaCommand,
+    },
     Model {
         #[command(subcommand)]
         command: ModelCommand,
@@ -233,7 +237,7 @@ pub enum PersonaCommand {
 #[derive(Subcommand, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SessionCommand {
-    /// The command sets one plugins key for this session, for example plugins.agent.max_steps 4.
+    /// The command sets one plugin setting or media default for this session.
     Set {
         session: String,
         key: String,
@@ -557,6 +561,82 @@ pub struct MessageInput {
     pub message_file: Option<PathBuf>,
 }
 
+#[derive(Subcommand, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum MediaCommand {
+    /// The command adds OpenRouter profiles to an empty media configuration.
+    Setup {
+        provider: String,
+        #[arg(long, value_parser=["image","video"])]
+        only: Option<String>,
+    },
+    Models {
+        profile: String,
+    },
+    Generate {
+        session: String,
+        #[arg(value_parser=["image","video"])]
+        kind: String,
+        #[arg(long)]
+        message: Option<String>,
+        #[arg(long)]
+        prompt: Option<String>,
+        #[arg(long)]
+        negative: Option<String>,
+        #[arg(long)]
+        style: Option<String>,
+        #[arg(long)]
+        profile: Option<String>,
+        #[arg(long)]
+        seed: Option<u64>,
+        /// The source is an image job ID, portrait, or a card asset URI.
+        #[arg(long)]
+        source: Option<String>,
+        #[arg(long)]
+        #[serde(default)]
+        preview: bool,
+    },
+    Character {
+        character: String,
+        #[arg(long)]
+        appearance: Option<String>,
+        #[arg(long)]
+        negative: Option<String>,
+        #[arg(long)]
+        style: Option<String>,
+        #[arg(long)]
+        reference: Option<String>,
+    },
+    List {
+        session: String,
+    },
+    Status {
+        id: String,
+    },
+    Cancel {
+        id: String,
+    },
+    Share {
+        id: String,
+        #[arg(long)]
+        #[serde(default)]
+        off: bool,
+    },
+    Import {
+        session: String,
+        #[serde(skip)]
+        path: PathBuf,
+        #[arg(long)]
+        message: Option<String>,
+    },
+    Export {
+        id: String,
+        #[arg(long)]
+        #[serde(skip)]
+        output: PathBuf,
+    },
+}
+
 pub fn spec() -> serde_json::Value {
     use serde_json::json;
     let mut schema = serde_json::to_value(schemars::schema_for!(Request)).unwrap();
@@ -571,6 +651,8 @@ pub fn spec() -> serde_json::Value {
         ("pair", "post"),
         ("sessions/{id}", "get"),
         ("portraits/{id}", "get"),
+        ("media/{id}", "get"),
+        ("media/{id}/events", "get"),
         ("generations/{id}", "get"),
         ("generations/{id}/events", "get"),
         ("generations/{id}/cancel", "post"),

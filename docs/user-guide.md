@@ -9,6 +9,155 @@ The [daemon guide](web.md) explains setup, pairing, upgrades and local approval.
 The [feature map](compatibility.md#client-features) lists the browser controls for CLI operations.
 The examples use the compatibility alias `rustytavern` for `rustytavern-cli`.
 
+## Images and videos
+
+Chat works without image or video models. You can omit the entire `[media]` section.
+For one output type, use `rtcli media setup openrouter --only image` or `rtcli media setup openrouter --only video`.
+The browser offers the same choice under **Media**.
+
+For both output types, run `rtcli media setup openrouter` once if your home has an `openrouter` provider and no media settings.
+The command reuses the key from `config.toml`. It adds an image profile and a three-second video profile.
+Install FFmpeg for video. The daemon uses `ffprobe` to check video files.
+
+- In the browser, open **Media**. Select a profile. Enter the change you want. Select **Review prompt** before you generate.
+- For an earlier scene, open the message menu. Select **Illustrate this message**.
+- To animate an image, select **Video** under **Output**. Select the image under **Reference image**. Describe the motion. Select **Generate video**.
+- The message shows the elapsed time. The bar shows the percentage when the provider supplies one. Otherwise, the bar shows activity. Select **Cancel** to stop local work.
+- In the terminal, enter `/image Show her holding the lantern` or `/video Follow the boat`. Enter `/media` to see jobs.
+- The provider can charge for each generation. Cancellation stops local work. The provider can still finish and charge for a job.
+
+The user request takes priority. The latest visible message sets the scene.
+The prompt uses up to five earlier messages, character and persona descriptions, the current branch summary and saved facts.
+The host omits hidden messages. The host reads only the selected branch through the target message.
+The character and persona share facts across sessions. Those facts can contain details from other branches.
+The image prompt describes one moment. The video prompt starts there and describes motion.
+
+```sh
+rtcli media models image
+rtcli media generate SESSION image --prompt "Show the red lantern" --preview
+rtcli media generate SESSION image --prompt "Show the red lantern"
+rtcli media list SESSION
+rtcli media status JOB
+rtcli media export JOB --output scene.png
+rtcli media import SESSION reference.png
+rtcli media generate SESSION video --source IMAGE_JOB --prompt "The flame flickers"
+rtcli media cancel JOB
+rtcli media share JOB
+rtcli media share JOB --off
+```
+
+The command returns a job ID. The daemon continues after the client closes.
+Use `--message ID` for an earlier scene. Use `--source portrait` for the card portrait.
+Use `--source IMAGE_JOB` for an image from this session. The command also accepts an embedded card asset URI.
+Use `--profile`, `--style`, `--negative` or `--seed` for one request.
+
+The preview uses local data. Generation sends the scene to the media provider.
+Optional prompt rewriting sends the scene to the chat provider first. The media provider then receives the rewritten prompt.
+The job records the final prompt. The preview makes no model call.
+
+The chat model receives no media by default. Sharing sends the file with each new chat message on a branch that shows the attachment.
+The limit is four files and 32 MiB in total. The Rig catalog must list the input type.
+A session export contains job metadata and prompts. Use `media export` for the file.
+Back up the `media` folder with the database.
+
+### Media settings
+
+The following example replaces the media tables in `config.toml`.
+
+```toml
+[media]
+default_image_profile = "art"
+default_video_profile = "clip"
+default_style = "ink"
+tools = false
+auto_illustrate = false
+max_image_bytes = 33554432
+max_video_bytes = 268435456
+max_duration_seconds = 60
+
+[media.providers.router]
+kind = "openrouter"
+provider_ref = "openrouter"
+
+[media.profiles.art]
+modality = "image"
+provider = "router"
+model = "black-forest-labs/flux.2-klein-4b"
+timeout_seconds = 180
+
+[media.profiles.clip]
+modality = "video"
+provider = "router"
+model = "x-ai/grok-imagine-video-1.5-lite"
+resolution = "480p"
+duration_seconds = 3
+generate_audio = false
+timeout_seconds = 600
+
+[media.styles.ink]
+positive_prefix = "Ink drawing"
+positive_suffix = "Fine lines"
+negative_prompt = "watermark"
+
+[media.prompt_craft]
+enabled = false
+image_template = "Describe the latest scene as a single still."
+video_template = "Describe one action and the camera motion."
+```
+
+Set `prompt_craft.enabled` to `true` for one extra chat model call per job.
+The rewrite uses the session model unless you set `provider` and `model` in that table.
+Set `media.tools` to `true` to offer `generate_image` and `generate_video`.
+Adopt the new settings in existing sessions. Each tool call needs approval.
+The CLI declines calls unless you supply `--approve-tools`. That flag approves all tools.
+Set `auto_illustrate` to `true` to request an image after each successful reply.
+Automatic jobs need no further approval.
+
+```sh
+rtcli session set SESSION media.default_image_profile '"art"'
+rtcli session set SESSION media.default_style '"ink"'
+rtcli session set SESSION media.auto_illustrate false
+rtcli media character CHARACTER --appearance "Green eyes" --negative "hat" --style ink --reference portrait
+```
+
+The character command replaces the visual defaults. It leaves the original card intact.
+The session can also override `media.default_video_profile`.
+
+| Provider kind | Output |
+| --- | --- |
+| `openrouter` | The host checks the image or video catalog before generation. |
+| `openai`, `gemini` | The host supports images and video jobs. |
+| `xai`, `venice`, `minimax`, `novelai`, `a1111` | The host supports images. |
+| `fal` | The queue accepts model paths such as `fal-ai/flux/dev`. Model parameters can differ. |
+| `comfyui` | The workflow selects the model and output type. |
+
+Use `provider_ref` for a chat provider of the same kind.
+For a separate provider, put `api_key` in its media provider table.
+Use HTTPS for remote endpoints. Local endpoints require `allow_loopback = true`.
+
+```toml
+[media.providers.local]
+kind = "comfyui"
+endpoint = "http://127.0.0.1:8188"
+allow_loopback = true
+
+[media.profiles.local_art]
+modality = "image"
+provider = "local"
+workflow = "draw"
+width = 1024
+height = 1024
+
+[media.workflows.draw]
+path = "workflows/draw.api.json"
+output_node = "9"
+```
+
+Save the ComfyUI API workflow under the home directory.
+Use a complete input value such as `"{{prompt}}"` in the JSON.
+The host replaces values for `prompt`, `negative_prompt`, `width`, `height`, `seed`, `steps`, `cfg`, `frames`, `fps` and `input_image`.
+The workflow must use `prompt`. The `input_image` value requires a reference image.
+
 ## Interactive terminal
 
 The `rustytavern-cli` binary opens an interactive conversation by default. The terminal writes the chat history into the native terminal scrollback.
@@ -595,7 +744,7 @@ The library owns native serialization and validation. The CLI reads arguments an
 
 | Record | Version | Authority |
 | --- | --- | --- |
-| SQLite database | `6` | The database stores the marker in `PRAGMA user_version`. |
+| SQLite database | `7` | The database stores the marker in `PRAGMA user_version`. |
 | Application configuration | None | `config.toml` has no version field. An unknown setting is an error. |
 | Runtime input snapshot | `2` | Each generation stores an immutable snapshot. |
 | Enrichment progress | `1` | Each generation stores its saved hook results. |
@@ -615,7 +764,7 @@ The `--include-traces` flag retains the compiled plan, prepared request, and pha
 The flag controls compiled request traces only.
 
 The [version 3 session schema](schemas/session-v3.schema.json) documents the historical version 3 format. The [version 4 session schema](schemas/session-v4.schema.json) adds the worldbook archives.
-The version 4 reader and writer use the Rust types and runtime validation. The [session module](../crates/session/src/records.rs) defines the corresponding Rust types.
+The [version 5 session schema](schemas/session-v5.schema.json) adds media jobs. The schema uses definitions from version 4. The [session module](../crates/session/src/records.rs) defines the corresponding Rust types.
 
 | Field | Content |
 | --- | --- |
@@ -647,7 +796,7 @@ let decoded = SessionExport::decode(&bytes)?;
 ```
 
 The encoder validates before serialization. The decoder checks the version, identities, references, trace settings, and accepted draft links.
-The reader accepts versions 2, 3, and 4. The writer uses version 4.
+The reader accepts versions 2 through 5. The writer uses version 5 for sessions with media jobs. Other sessions keep version 4.
 Version 3 adds custom decoder records and containers. Version 4 adds worldbook archives.
 Version 1 lacks complete revision archives and remains unsupported. The product supplies no native session-import CLI command.
 
@@ -679,8 +828,9 @@ A repeated acceptance returns the existing message with a current session versio
 
 ### Database migration and credentials
 
-The store creates schema 6 and upgrades versions 1 through 5 in one transaction.
-The upgrade adds the removed card index and updates card diagnostics. It preserves original card bytes.
+The store creates schema 7. One transaction upgrades versions 1 through 6.
+Version 6 adds the media job table. Version 7 records removed cards and updates card diagnostics.
+The upgrade adds compatible card worldbooks to the library. It preserves original card bytes.
 Decoder defaults supply absent enrichment and acceptance fields. Legacy sessions require explicit configuration before generation.
 A failed upgrade rolls back. A future marker blocks writes.
 Sessions and snapshots store credential references only. The provider resolves credential values during dispatch.
