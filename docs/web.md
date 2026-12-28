@@ -29,7 +29,7 @@ The local build uses Rust 1.99 or later, Node.js 24 or later and npm.
 - Add `--home DIR` to either command to select another home. The default is `~/.rustytavern`.
 - Use `rtd --port PORT` to select a fixed loopback port. The default port is automatic.
 - Use `rtd --web-dir DIR` to select a static build. The daemon checks `web` beside the binary first. Development builds can use `web/dist` in the repository.
-- Run `rtcli web` again if a tab expires or the daemon restarts.
+- Open the same URL in any tab while the daemon runs. A restart can change the port.
 
 The daemon does not register a system service. You can start `rustytavernd` under a process manager.
 The daemon serves the browser files itself. Node.js runs only during development and packaging.
@@ -126,14 +126,14 @@ The server binds `127.0.0.1`. The daemon takes an exclusive lock on `.daemon.loc
 It writes a port and a random token to `.rustytavern-server.json` in the home.
 Unix permissions limit access to the file owner. Protect the entire home.
 The CLI checks the daemon before each connection. The CLI disables proxies and redirects for this connection.
-The browser receives a single-use code in a URL fragment. The code expires after 90 seconds.
-The browser removes the fragment and exchanges the code for a token in tab storage.
-That token expires after 24 hours. The daemon checks the host, origin and access token.
+The web app opens directly at `http://127.0.0.1:PORT/`. Each tab can use the same URL.
+Other users and programs on this computer can also use the web app. Do not forward the port.
 
 ## HTTP API
 
-All routes use `/api/v1`. Clients send JSON and a bearer token.
-Only `POST /pair` accepts a code without a token.
+All routes use `/api/v1`. The CLI sends a bearer token.
+The daemon checks the host and rejects requests with a different origin.
+Browser API requests must include [`Sec-Fetch-Site: same-origin`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Sec-Fetch-Site).
 The [Rust protocol](../crates/server/src/protocol.rs) defines the command types for both clients.
 The [browser types](../web/src/api.d.ts) come from the command schema.
 
@@ -152,7 +152,7 @@ The [browser types](../web/src/api.d.ts) come from the command schema.
 | `GET /generations/{id}/events` | The daemon sends server-sent events. The client reads the saved result after `settled`. |
 | `POST /generations/{id}/cancel` | The daemon requests cancellation. |
 | `POST /generations/{id}/approvals` | The daemon accepts `call_id` and `allow` for one pending call. |
-| `POST /control/{action}` | The CLI opens a browser, reviews or approves local changes, or stops the daemon. Browser tokens cannot use these controls. |
+| `POST /control/{action}` | The CLI opens a browser, reviews or approves local changes, or stops the daemon. These controls require the CLI token. |
 
 For example, `rtcli session list` and the browser can send this body to `POST /commands`.
 
@@ -192,10 +192,19 @@ Keep private MCP environment values in `config.toml`.
 | Stage | Verification |
 | --- | --- |
 | Shared commands | The existing CLI tests exercise the daemon through HTTP. |
-| Persistent home | The [daemon tests](../crates/cli/tests/daemon.rs) check reuse, exclusive ownership, restart, pairing, access limits and stale settings. |
+| Persistent home | The [daemon tests](../crates/cli/tests/daemon.rs) check reuse, exclusive ownership, restart, browser access and stale settings. |
 | Conversation | The [browser test](../web/tests/chat.spec.ts) starts with an empty home. It sends a message and reads a CLI rename. |
 | Tools and recovery | The browser test reloads during skill approval. It changes alternatives, stops a reply and keeps partial text. It exports the chat and tests a local MCP server. |
 | Packaging | CI checks the command schema and the web build. Release archives contain two binaries, aliases and the static browser client. |
 
 Rebuild the architecture figure with `make -C docs/assets web-architecture.svg`.
 The build uses TeX Live, Fira Sans, `latexmk` and `pdftocairo`.
+
+## Chat memory
+
+Open **⋯ → Memory** to check the summary and facts for the current branch.
+Use **Chat settings → Memory → Memory settings** for one chat.
+Use **App settings → Prompt and memory → Memory settings** for new chats.
+The editor shows coverage, private facts, previous summaries and vector indexing controls.
+The browser can request a summary and embeddings after a reply. The provider can charge for these requests.
+See the [memory guide](user-guide.md#memory-commands).

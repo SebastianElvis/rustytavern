@@ -8,6 +8,10 @@ The project uses [Semantic Versioning](https://semver.org/). Before version 1.0.
 
 ### Added
 
+- Each chat can update its summary and facts from new messages.
+- Users can restore earlier summaries and search past messages.
+- Character cards and World Info entries support more macros, regular expressions and activation rules.
+
 - Users can select separate chat, image and video models from provider lists.
 - The chat model describes what each person does in an image or a video.
 - Users can select a portrait, a chat image or an upload as a reference.
@@ -35,6 +39,10 @@ The project uses [Semantic Versioning](https://semver.org/). Before version 1.0.
 
 ### Changed
 
+- Users can reopen the local web address without a new link.
+- The chat keeps reply actions near the messages. The **⋯** menu groups other chat actions.
+
+- Image prompts now separate the scene, style, character pose, user pose and camera view.
 - The image and video forms use one model selector. The active profile supplies the default model.
 - The **Scene description** box grows to fit the prompt.
 
@@ -55,6 +63,9 @@ The project uses [Semantic Versioning](https://semver.org/). Before version 1.0.
 - The `rustytavern` alias supports existing scripts.
 
 ### Fixed
+
+- The app restores the last valid summary and its facts after a retry or an edit.
+- A new reply no longer interrupts a summary update.
 
 - **Chat settings** counts the character worldbook once.
 - The app accepts scene descriptions with Markdown code fences or bold image labels.

@@ -28,7 +28,7 @@ A browser catalog override must use the configured origin when the profile has a
 | Feature | Implemented support | Remaining work |
 | --- | --- | --- |
 | Cards and personas | The product imports CCv2 and CCv3 JSON, PNG, CHARX cards, and JPEG-prefixed CHARX cards. It also reads JPEG EXIF UserComment card JSON. The product stores personas. | The product needs remaining container compatibility checks. |
-| Worldbooks | The product stores portable books, lorebook envelopes, and native World Info archives. The core profile executes portable books. | The core profile does not execute native World Info rules. |
+| Worldbooks | The product stores portable books, lorebook envelopes, and native World Info archives. The core profile runs all three formats. | The local vector matcher uses words. Quick Reply automations require a separate extension. |
 | Conversations | The product stores branches, alternatives, drafts, configuration revisions, and native exports. | The product needs broader reference workflow coverage. |
 | Providers | Five adapters stream text. OpenRouter has local and authorized live evidence. | Other direct vendor endpoints need live validation. |
 | Model discovery | The library fetches and filters advertised model capabilities. The CLI and browser offer model selectors. | Integrated checks remain pending. Advertisements do not prove model behavior. |
@@ -38,7 +38,7 @@ A browser catalog override must use the configured origin when the profile has a
 | Voice | The chat accepts text. | Voice input remains pending. |
 | Speech and realtime audio | The runtime has no audio operation. | Recognition, synthesis, and realtime sessions remain pending. |
 | Image generation | The runtime has no image generation operation. | Typed generation operations and artifact storage remain pending. |
-| Embeddings and reranking | The runtime has no dedicated operations. | Typed operations and adapters remain pending. |
+| Embeddings and reranking | Chat retrieval supports local TF-IDF and the OpenAI embeddings interface. | Other embedding protocols and reranking remain pending. |
 | Installed plugins | The product installs local plugin directories and restores granted plugins. External processes supply card sources. | External processes do not supply arbitrary runtime service families. |
 | Appearance | The web app saves text size and message spacing in the browser. | The web app ignores the extensions that `rtcli extension list` reports. |
 
@@ -69,13 +69,16 @@ Other direct vendor endpoints have no live credential test yet. Private records 
 ### Declared profile rules
 
 The importer accepts CCv2 and CCv3 JSON, PNG, bounded CHARX, and JPEG-prefixed CHARX. It also reads JPEG cards with an EXIF `UserComment`. The importer selects exact `ccv3` before exact `chara` and rejects malformed selected envelopes.
-The archive importer rejects legacy card envelopes. The typed JSON reader supplies a legacy V1 model.
+The importer accepts legacy V1 fields and supplies a CCv2 envelope. The original export keeps the V1 bytes.
 Unknown JSON survives import. The runtime never executes imported scripts.
 Reduced-profile acceptance preserves unsupported fields without execution or capability grants.
 
-The one-pass macro evaluator supports `{{char}}`, `{{user}}`, and scoped `{{original}}`. The transcript remains literal.
-Examples require character or user speaker prefixes; other text returns `invalid_examples`. Lore supports constants, literal primary keys, any-match secondary selection, deterministic order, and before/after-character placement.
-The profile does not support recursion, random activation, scripts or regular expressions. A provider can reject a locally estimated context.
+The macro evaluator accepts case-insensitive names. It accepts up to eight levels of nested arguments.
+It keeps substituted names and message text literal. It uses the card nickname for `{{char}}` when available.
+It supports `{{user}}`, scoped `{{original}}`, character fields, persona text, recent messages, choices, dice, comments and whitespace.
+The compiler uses the same choices for identical inputs. The transcript stays literal.
+Example dialogue requires character or user speaker prefixes. A missing prefix returns `invalid_examples`.
+The compiler inserts the character note at its configured depth and role.
 
 ### Open acceptance work
 
@@ -119,14 +122,28 @@ The format model follows the [CCv2 specification](https://github.com/malfoyslast
 `WorldInfoFile` represents a standalone SillyTavern World Info file. The file maps entry identifiers to `WorldInfoEntry` records.
 `WorldBookDocument` also accepts the `lorebook_v3` envelope.
 
-The core prompt profile supports numeric extension positions 0 (before the character), 1 (after the character) and 4 (chat depth).
-Depth 0 places the entry after the current message. Larger depths count back from that message.
-The role codes 0, 1 and 2 select system, user and assistant messages.
-The profile accepts probability 100 and secondary logic 0.
-Each branch supplies its own message count. The count includes the current message.
-A delay sets the minimum message count. A sticky period includes the activation message.
-A cooldown blocks another activation after the sticky period.
-The profile still requires consent for unsupported rules such as random activation.
+The core profile reads portable arrays and native World Info maps. It evaluates each book independently.
+The matcher accepts literal keys, CCv3 `use_regex` patterns and SillyTavern `/pattern/flags` keys.
+The matcher uses the bounded `fancy-regex` engine. It supports lookaround and backreferences.
+The engine differs from JavaScript in some Unicode and character class rules.
+An invalid pattern prevents activation. Prompt inspection reports `invalid_lore_regex` for compile errors.
+The matcher limits each key to 16 KiB. It limits each key list to 512 patterns.
+The compiler checks primary keys and nonempty secondary filters. The filter codes 0 through 3 mean AND ANY, NOT ANY, NOT ALL and AND ALL.
+The compiler checks case, whole words, scan depth, character names, tags, personas, trigger types and additional matching sources.
+The compiler supports inclusion groups, group priorities, weights, scores and activation probabilities.
+The compiler uses the message and branch length to repeat each draw during replay.
+Delay, sticky duration and cooldown use the active branch. Recursive scanning respects exclusions, delays and recursion stops.
+The compiler limits each book to 64 scan passes per turn. The book budget uses the prompt counter.
+Positions 0 and 1 place lore around the character. Positions 2 and 3 place lore around the author note.
+Position 4 inserts lore at chat depth. Roles 0, 1 and 2 select system, user and assistant messages.
+Positions 5 and 6 place lore around examples. Position 7 supplies named outlets to `{{outlet::Name}}`.
+The compiler reads leading CCv3 decorators for depth, role, position, activation, scan depth, greeting selection and key filters.
+The compiler preserves group-only greetings and talkativeness for export. Single-character chats do not use those fields.
+The `vectorized` flag enables local word vectors. The matcher compares entry content with the last two messages.
+The matcher uses cosine similarity with a threshold of 0.35. It sends no text to an embedding provider.
+A SillyTavern embedding model can return different matches.
+The app does not run Quick Reply scripts. Automation IDs require reduced compatibility.
+The app does not implement every extension macro, script language or group chat behavior.
 
 The native entry model covers every field in the pinned SillyTavern entry definition. The fields include secondary-key logic, recursion, probabilities, insertion position, groups, timed effects, filters, outlets, and automation identifiers.
 The model retains additional native fields. The [SillyTavern guide](https://docs.sillytavern.app/usage/core-concepts/worldinfo/) describes these settings.
@@ -142,7 +159,6 @@ Each extensible record retains unrecognized fields in an `extra` map. Each exten
 The typed serializer can supply standard defaults for omitted required fields. The archive retains the original input for exact export.
 
 The format models retain asset references as data. The runtime profile decides which stored settings it executes.
-The current `core-v1` profile retains its existing execution rules.
 
 ### CHARX archives
 
@@ -185,9 +201,19 @@ The importer also accepts a JPEG image when its EXIF `UserComment` contains a ba
 ### Remaining format work
 
 The archive importer accepts CCv2 and CCv3 JSON, PNG, CHARX, and JPEG-prefixed CHARX cards. The typed JSON reader supplies the legacy V1 model.
-Legacy PNG asset chunks still need implementation. The standalone worldbook API provides archive storage and session bindings.
-The core-v1 profile executes portable books. Native World Info execution remains open.
+The reader accepts legacy `__asset:` references to `chara-ext-asset_:` PNG text chunks. It rejects duplicate names during lookup. The standalone worldbook API provides archive storage and session bindings.
+The core-v1 profile executes portable books and native World Info entries.
 The project keeps these gaps open before it claims comprehensive format support.
+
+## Chat memory
+
+The [memory guide](user-guide.md#memory-commands) describes summary triggers, prompt placement and vector retrieval.
+RustyTavern uses `rig-memory` for summary planning and compaction. The chat keeps its native SQLite history.
+The reader pairs each legacy summary with the facts that the app wrote immediately after it.
+The reader maps legacy memory records to version 2 when the chat saves its next checkpoint.
+A checkpoint identifies the last covered message and the visible message sequence.
+Version 3 input snapshots record the compaction boundary or retrieved text. Version 2 snapshots keep their existing history.
+The app does not import SillyTavern extension databases. Local search and model embeddings can select different messages.
 
 ## Provider contracts
 

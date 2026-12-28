@@ -284,39 +284,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/pair": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description The operation succeeded. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/portraits/{id}": {
         parameters: {
             query?: never;
@@ -684,6 +651,28 @@ export interface components {
             op: "export";
         };
         MemoryCommand: {
+            /** Format: uint */
+            interval?: number | null;
+            /** @constant */
+            op: "configure";
+            session: string;
+            /** @description The JSON object contains the memory settings to change. */
+            settings: string;
+        } | {
+            /** @constant */
+            op: "restore";
+            /** Format: int64 */
+            revision?: number | null;
+            session: string;
+        } | {
+            /** @constant */
+            op: "index";
+            session: string;
+        } | {
+            /** @constant */
+            op: "purge";
+            session: string;
+        } | {
             /** @constant */
             op: "show";
             session: string;
@@ -700,6 +689,8 @@ export interface components {
             facts?: string | null;
             /** @constant */
             op: "edit";
+            /** Format: int64 */
+            revision?: number | null;
             session: string;
             summary?: string | null;
         };

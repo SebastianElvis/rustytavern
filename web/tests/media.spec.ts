@@ -181,13 +181,8 @@ test("The browser and CLI share media across restarts", async ({ page }) => {
   const connect = async () => {
     // The first session command initializes the runtime after each daemon restart.
     cli("session", "list")
-    const { port, token } = JSON.parse(readFileSync(join(home, ".rustytavern-server.json"), "utf8"))
-    const res = await fetch("http://127.0.0.1:" + port + "/api/v1/control/web", {
-      method: "POST",
-      body: "{}",
-      headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
-    })
-    await page.goto((await res.json()).url)
+    const { port } = JSON.parse(readFileSync(join(home, ".rustytavern-server.json"), "utf8"))
+    await page.goto("http://127.0.0.1:" + port + "/")
   }
   try {
     writeFileSync(

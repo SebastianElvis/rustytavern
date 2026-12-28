@@ -26,7 +26,7 @@ pub(super) const CUSTOM: openai::wire::Dialect = {
 const TOOL_CONCURRENCY: usize = 4;
 
 /// The function returns the API root that Rig adds its route path to.
-pub(super) fn base_url(request: &PreparedRequest) -> String {
+pub(crate) fn base_url(request: &PreparedRequest) -> String {
     let endpoint = request.endpoint.trim_end_matches('/');
     let suffixes: &[&str] = match request.protocol {
         ProviderKind::Gemini => return endpoint.split("/v1beta").next().unwrap_or(endpoint).into(),

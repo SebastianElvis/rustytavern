@@ -115,6 +115,7 @@ The method supports OpenRouter, OpenUncensored, OpenAI and Gemini.
 `Application::set_media_model` selects a default profile for one output type.
 A new profile can use a media provider or a compatible chat provider.
 The method checks the profile before it changes the configuration. Call `save_config` to save the change.
+Scene prompts use the last valid memory for the selected message. They respect the summary and fact settings.
 Set `MediaInput::no_context` to omit chat history, memory and character defaults. The request must include a prompt.
 OpenUncensored checks the model operations before image generation. An empty source disables the character reference for one request.
 Use `MediaInput::model` to select a model for one request. An empty style omits the default style. The app removes card metadata from portrait uploads.

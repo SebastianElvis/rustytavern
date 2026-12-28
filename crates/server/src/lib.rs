@@ -110,8 +110,6 @@ struct Server {
     dist: PathBuf,
     store: SqliteStore,
     connection: Connection,
-    pair: Mutex<Option<(String, Instant)>>,
-    tabs: Mutex<HashMap<String, Instant>>,
     shutdown: CancellationToken,
     writes: Mutex<()>,
     runs: runs::Runs,
@@ -145,18 +143,12 @@ impl Server {
                 "Build the browser client with npm --prefix web run build.",
             ));
         }
-        let code = secret();
-        *self.pair.lock().unwrap() = Some((code.clone(), Instant::now()));
-        Ok(format!(
-            "http://127.0.0.1:{}/#{}",
-            self.connection.port, code
-        ))
+        Ok(format!("http://127.0.0.1:{}/", self.connection.port))
     }
     fn router(self: Shared) -> Router {
         Router::new()
             .route("/", get(index))
             .route("/assets/{file}", get(asset))
-            .route("/api/v1/pair", post(pair))
             .route(
                 "/api/v1/health",
                 get(|| async { Json(json!({"version":1})) }),
@@ -190,28 +182,18 @@ async fn guard(State(s): State<Shared>, mut req: Request, next: Next) -> Respons
     if !h.get("host").is_some_and(|v| v == host.as_str())
         || h.get("origin")
             .is_some_and(|v| v != format!("http://{host}").as_str())
-        || h.get("sec-fetch-site")
-            .is_some_and(|v| v == "cross-site" || v == "same-site")
+        || path != "/"
+            && h.get("sec-fetch-site")
+                .is_some_and(|v| v == "cross-site" || v == "same-site")
     {
         return StatusCode::FORBIDDEN.into_response();
     }
-    if path.starts_with("/api/") && path != "/api/v1/pair" {
-        let token = h
-            .get("authorization")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.strip_prefix("Bearer "))
-            .unwrap_or_default();
-        let local = token == s.connection.token;
-        if !local
-            && !s
-                .tabs
-                .lock()
-                .unwrap()
-                .get(token)
-                .is_some_and(|t| t.elapsed() < Duration::from_hours(24))
-        {
-            return StatusCode::UNAUTHORIZED.into_response();
-        }
+    if path.starts_with("/api/") {
+        let local = match h.get(header::AUTHORIZATION) {
+            Some(value) if value == format!("Bearer {}", s.connection.token).as_str() => true,
+            None if h.get("sec-fetch-site").is_some_and(|v| v == "same-origin") => false,
+            _ => return StatusCode::UNAUTHORIZED.into_response(),
+        };
         req.extensions_mut().insert(Local(local));
     }
     let mut response = next.run(req).await;
@@ -260,24 +242,6 @@ async fn file(path: PathBuf, mime: &'static str) -> Response {
         Ok(data) => ([(header::CONTENT_TYPE, mime)], data).into_response(),
         Err(_) => StatusCode::NOT_FOUND.into_response(),
     }
-}
-async fn pair(State(s): State<Shared>, Json(value): Json<Value>) -> Result<Json<Value>> {
-    let mut pair = s.pair.lock().unwrap();
-    if !pair
-        .as_ref()
-        .is_some_and(|(k, t)| value["code"] == *k && t.elapsed() < Duration::from_secs(90))
-    {
-        return Err(forbidden().into());
-    }
-    *pair = None;
-    let token = secret();
-    let mut tabs = s.tabs.lock().unwrap();
-    tabs.retain(|_, t| t.elapsed() < Duration::from_hours(24));
-    if tabs.len() >= 64 {
-        return Err(forbidden().into());
-    }
-    tabs.insert(token.clone(), Instant::now());
-    Ok(Json(json!({"token":token})))
 }
 async fn control(
     State(s): State<Shared>,
@@ -430,8 +394,6 @@ pub async fn serve(home: PathBuf, port: u16, dist: PathBuf, open: bool) -> rusty
             port,
             token: secret(),
         },
-        pair: Mutex::default(),
-        tabs: Mutex::default(),
         shutdown: CancellationToken::new(),
         writes: Mutex::default(),
         runs: runs::Runs::default(),

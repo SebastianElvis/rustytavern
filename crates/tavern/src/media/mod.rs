@@ -227,7 +227,7 @@ impl Application {
         let store = self.store.as_ref();
         let card = store.card(&session.character_id)?;
         let persona = store.persona(&session.persona_id)?;
-        let memory = Memory::load(store, session)?.current(history);
+        let memory = Memory::for_history(store, session, history)?;
         let speaker = |role: &Role| match role {
             Role::User => &persona.name,
             _ => card.name(),

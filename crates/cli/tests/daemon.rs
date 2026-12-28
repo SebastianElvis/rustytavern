@@ -116,14 +116,33 @@ async fn browser_access_limits_and_settings_conflicts() {
         .json()
         .await
         .unwrap();
-    let code = link["url"].as_str().unwrap().split_once('#').unwrap().1;
-    let pair = || http.post(url("pair")).json(&json!({"code":code})).send();
-    let tab: Value = pair().await.unwrap().json().await.unwrap();
-    assert_eq!(pair().await.unwrap().status(), StatusCode::FORBIDDEN);
-    let token = tab["token"].as_str().unwrap();
+    assert_eq!(
+        link["url"],
+        format!("http://127.0.0.1:{}/", connection.port)
+    );
+    for site in ["cross-site", "same-site"] {
+        assert_eq!(
+            http.get(link["url"].as_str().unwrap())
+                .header("Sec-Fetch-Site", site)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            get()
+                .header("Sec-Fetch-Site", site)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+    }
     assert_eq!(
         control("stop")
-            .bearer_auth(token)
+            .header("Sec-Fetch-Site", "same-origin")
             .send()
             .await
             .unwrap()
@@ -131,7 +150,7 @@ async fn browser_access_limits_and_settings_conflicts() {
         StatusCode::FORBIDDEN
     );
     let state: Value = get()
-        .bearer_auth(token)
+        .header("Sec-Fetch-Site", "same-origin")
         .send()
         .await
         .unwrap()
@@ -141,7 +160,7 @@ async fn browser_access_limits_and_settings_conflicts() {
     assert!(!state.to_string().contains("test-only-value"));
     assert_eq!(state["config"]["providers"]["sample"]["configured"], true);
     let invalid: Value = http.post(url("commands"))
-        .bearer_auth(token)
+        .header("Sec-Fetch-Site", "same-origin")
         .json(&json!({"command":{"op":"config","command":{"op":"provider","api_key":"test-only-value"}}}))
         .send().await.unwrap().json().await.unwrap();
     assert_eq!(invalid["code"], "invalid_json");
@@ -149,7 +168,7 @@ async fn browser_access_limits_and_settings_conflicts() {
     assert!(!invalid.to_string().contains("test-only-value"));
     let save = || {
         http.post(url("settings"))
-            .bearer_auth(token)
+            .header("Sec-Fetch-Site", "same-origin")
             .json(&json!({"tag":state["tag"],"default_provider":"sample"}))
             .send()
     };

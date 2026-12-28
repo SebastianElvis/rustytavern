@@ -88,7 +88,7 @@ fn invalid_cards_fail_before_a_revision_exists() {
             "missing_card_envelope",
         ),
         (
-            &include_bytes!("fixtures/synthetic/legacy.json")[..],
+            &br#"{"spec":"future","data":{}}"#[..],
             "unsupported_card_format",
         ),
     ] {
@@ -521,10 +521,14 @@ fn timed_lore_follows_the_branch_and_enters_the_chat_at_depth() {
             .any(|pair| pair[0].id == "lore:0" && pair[1].id == "current_user")
     );
     document["data"]["character_book"]["entries"][0]["extensions"]["probability"] = json!(50);
-    let unsupported = Card::import(&serde_json::to_vec(&document).unwrap()).unwrap();
-    assert_eq!(
-        unsupported.ensure_compatible(false).unwrap_err().code,
-        "unsupported_behavior"
+    let weighted = Card::import(&serde_json::to_vec(&document).unwrap()).unwrap();
+    weighted.ensure_compatible(false).unwrap();
+    document["data"]["character_book"]["entries"][0]["extensions"]["probability"] = json!(101);
+    assert!(
+        Card::import(&serde_json::to_vec(&document).unwrap())
+            .unwrap()
+            .ensure_compatible(false)
+            .is_err()
     );
 }
 
@@ -551,4 +555,41 @@ fn the_library_keeps_chat_revisions_and_deletes_unused_cards() {
     store.save_card(&original).unwrap();
     assert!(store.removed_cards().unwrap().is_empty());
     assert_eq!(store.list("card").unwrap().len(), 1);
+}
+
+#[test]
+fn legacy_cards_keep_the_original_bytes() {
+    let raw = include_bytes!("fixtures/synthetic/legacy.json");
+    let imported = Card::import(raw).unwrap();
+    assert_eq!(imported.export_original(), raw);
+    assert_eq!(imported.data(), card().data());
+    imported.validate().unwrap();
+}
+
+#[test]
+fn legacy_png_assets_survive_card_edits() {
+    fn chunk(bytes: &mut Vec<u8>, data: &[u8]) {
+        bytes.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        let start = bytes.len();
+        bytes.extend_from_slice(b"tEXt");
+        bytes.extend_from_slice(data);
+        bytes.extend_from_slice(&crc32fast::hash(&bytes[start..]).to_be_bytes());
+    }
+    let original = include_bytes!("fixtures/synthetic/dual.png");
+    let (start, end) = original.split_at(original.len() - 12);
+    let mut png = start.to_vec();
+    let asset = b"chara-ext-asset_:assets/Light.txt\0bGlnaHQ=";
+    chunk(&mut png, asset);
+    png.extend_from_slice(end);
+    let card = Card::import(&png).unwrap();
+    let mut doc = card.document.clone();
+    doc["data"]["name"] = json!("New name");
+    let edited = Card::import(&card.export_edited(&doc).unwrap()).unwrap();
+    let uri = "__asset:assets/Light.txt";
+    assert_eq!(edited.embedded_asset(uri).unwrap(), b"light");
+    assert!(edited.embedded_asset("__asset:assets/light.txt").is_err());
+    png.truncate(png.len() - end.len());
+    chunk(&mut png, asset);
+    png.extend_from_slice(end);
+    assert!(Card::import(&png).unwrap().embedded_asset(uri).is_err());
 }

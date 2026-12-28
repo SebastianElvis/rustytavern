@@ -7,6 +7,7 @@ The crate builds `rustytavern-cli` and `rustytavernd`. The [local build](../../d
 Run `rtcli` or `rtcli web` to open the [web app](../../docs/web.md).
 Run `rtcli --help` to list commands.
 Scripts can use the CLI without a browser or a web build.
+Use `memory show SESSION` to check memory coverage. The [memory commands](../../docs/user-guide.md#memory-commands) configure summaries and retrieval.
 Use `config provider --test` to list models before you save a profile.
 Use `media generate SESSION image --describe --preview` to request an image prompt from the chat model.
 Use `media generate SESSION video --source portrait --describe --preview` to request a motion prompt.

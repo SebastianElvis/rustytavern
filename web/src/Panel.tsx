@@ -76,7 +76,6 @@ type Props = {
   refresh: (id?: string) => Promise<void>
   command: (cmd: Command, extra?: Partial<Request>, signal?: AbortSignal) => Promise<Data>
   act: (fn: () => Promise<unknown>) => Promise<void>
-  action: (title: string) => void
   start: (mode: "regenerate", version?: number) => Promise<void>
   select: (at: string) => Promise<void>
   flash: (title: string) => void
@@ -115,7 +114,8 @@ const symbols: Record<string, LucideIcon> = {
   "Blocks and roles": ListOrdered,
   "SillyTavern preset": Download,
   "Summary of this branch": ScrollText,
-  "Shared facts · One per line": Brain,
+  "Chat facts · One per line": Brain,
+  "Memory settings": SlidersHorizontal,
   "Main instruction": TextCursorInput,
   "Post history instruction": TextCursorInput,
   "Author’s note": BookOpen,
@@ -406,7 +406,9 @@ export function Panel(p: Props) {
         ...Object.keys(connections)
           .filter((id) => {
             const type = connections[id].kind
-            return output === "image" || mediaTypes.includes(type) || ["fal", "comfyui"].includes(type)
+            return (
+              output === "image" || mediaTypes.includes(type) || ["fal", "comfyui"].includes(type)
+            )
           })
           .map((id) => "media:" + id),
         ...names
@@ -521,7 +523,7 @@ export function Panel(p: Props) {
         })
         setMore(r.document.data)
       })
-    if (title === "Memory")
+    if (title === "Memory" || title === "Memory settings")
       act(async () => setMore(await command({ op: "memory", command: { op: "show", session } })))
     if (title === "Overrides" || title === "Chat settings" || data.chatMedia || generation)
       act(async () =>
@@ -883,6 +885,104 @@ export function Panel(p: Props) {
       command: reset ? { op: "unset", session, key } : { op: "set", session, key, value },
     })
   }
+  function memoryValues(initial: Data) {
+    return Object.fromEntries(
+      Object.entries(initial).map(([key, fallback]) => {
+        const v = form["mem_" + key] ?? fallback
+        return [key, typeof fallback === "number" ? Number(v) : v]
+      }),
+    )
+  }
+  function memoryControls(initial: Data, interval: number) {
+    const values = memoryValues(initial)
+    const number = (key: string, label: string) =>
+      field("mem_" + key, label, initial[key], "number")
+    const places: Record<string, string> = {
+      before_main: "Before main instruction",
+      after_main: "After main instruction",
+      before_history: "Before chat history",
+      depth: "At chat depth",
+    }
+    const placement = (prefix: string) => (
+      <div className="paired">
+        {pick(
+          "mem_" + prefix + "position",
+          prefix ? "Recall position" : "Summary position",
+          Object.keys(places),
+          values[prefix + "position"],
+          (key) => places[key],
+        )}
+        {values[prefix + "position"] === "depth" &&
+          number(prefix + "depth", prefix ? "Recall depth" : "Summary depth")}
+      </div>
+    )
+    return (
+      <>
+        {toggle("mem_enabled", "Use summaries and facts", initial.enabled)}
+        {values.enabled && (
+          <>
+            {toggle("mem_paused", "Pause automatic summaries", initial.paused)}
+            <div className="paired">
+              {field("memory_interval", "Memory interval", interval, "number")}
+              {number("word_interval", "Word interval")}
+              {number("token_interval", "Token interval")}
+              {number("keep_recent_tokens", "Recent tokens to keep")}
+            </div>
+            <small>
+              The first interval that the chat reaches triggers an update. The memory interval
+              counts visible messages. Zero disables a trigger. Rig estimates tokens. It keeps recent messages alongside the summary.
+            </small>
+            {toggle("mem_facts", "Keep facts for this chat", initial.facts)}
+            <details>
+              <summary>{symbol("Instructions")}Summary instructions</summary>
+              {field("mem_prompt", "Summary prompt", initial.prompt, "area")}
+              <small>{"The prompt accepts {{words}}, {{char}} and {{user}}."}</small>
+              <div className="paired">
+                {number("target_words", "Target words")}
+                {number("response_tokens", "Response tokens")}
+                {number("max_messages", "Messages per update")}
+              </div>
+              <small>
+                Zero uses the chat response limit or as many messages as the context allows.
+              </small>
+            </details>
+            <details>
+              <summary>{symbol("Blocks and roles")}Summary placement</summary>
+              {field("mem_template", "Summary template", initial.template, "area")}
+              <small>{"Keep {{summary}} in the template. Depth 0 follows the last message."}</small>
+              {placement("")}
+              {pick("mem_role", "Memory role", ["system", "user", "assistant"], values.role)}
+            </details>
+          </>
+        )}
+        <h3>Chat retrieval</h3>
+        {toggle("mem_vectors", "Recall relevant messages", initial.vectors)}
+        {values.vectors && (
+          <>
+            {field("mem_embedding_model", "Embedding model (optional)", initial.embedding_model)}
+            <small>
+              {values.embedding_model
+                ? "The app sends visible messages to this chat’s provider for indexing. The provider can charge for this request. The provider must support OpenAI embeddings."
+                : "Local search compares words on this computer. Leave this field empty to keep search offline."}
+            </small>
+            <details>
+              <summary>{symbol("Overrides")}Retrieval settings</summary>
+              <div className="paired">
+                {number("query_messages", "Query messages")}
+                {number("retain", "Recent messages to protect")}
+                {number("matches", "Maximum matches")}
+                {number("threshold", "Minimum score (0 to 1)")}
+                {number("chunk_size", "Characters per chunk")}
+              </div>
+              {field("mem_vector_template", "Recall template", initial.vector_template, "area")}
+              <small>{"Keep {{messages}} in the template."}</small>
+              {placement("vector_")}
+            </details>
+          </>
+        )}
+      </>
+    )
+  }
   const plugin = data.plugin
   function content(): ReactNode {
     switch (title) {
@@ -941,29 +1041,6 @@ export function Panel(p: Props) {
             </p>
           </>
         )
-      case "Chat actions":
-        return (
-          <>
-            {[
-              "Continue",
-              "Write as me",
-              "Regenerate",
-              "Memory",
-              "Inspect prompt",
-              "Export",
-              "Rename",
-              "Delete chat",
-            ].map((v) => (
-              <button className="line" key={v} onClick={() => p.action(v)}>
-                {v}
-                <ChevronRight />
-              </button>
-            ))}
-            {button("Recover interrupted work", () =>
-              change({ op: "session", command: { op: "recover", session } }),
-            )}
-          </>
-        )
       case "Chat settings":
         return (
           <>
@@ -983,7 +1060,7 @@ export function Panel(p: Props) {
                   .join(" · "),
               ],
               ["Worldbooks", activeBooks.size + " selected"],
-              ["Memory", "Summary and shared facts"],
+              ["Memory", "Summary, chat facts and retrieval"],
               ["Tools", "Approvals, skills and overrides"],
             ])}
             {group("Advanced", [
@@ -997,7 +1074,13 @@ export function Panel(p: Props) {
         return (
           <>
             {nav("Export")}
-            {inspectBtn("Inspect chat revisions", { op: "session", command: { op: "show", session } })}
+            {inspectBtn("Inspect chat revisions", {
+              op: "session",
+              command: { op: "show", session },
+            })}
+            {button("Recover interrupted work", () =>
+              change({ op: "session", command: { op: "recover", session } }),
+            )}
           </>
         )
       case "Connect provider":
@@ -1070,9 +1153,15 @@ export function Panel(p: Props) {
             {kind === "openuncensored" ? (
               <small>{openUncensored}</small>
             ) : (
-              field("endpoint", kind === "custom" ? "Endpoint" : "Endpoint (optional)", old.endpoint)
+              field(
+                "endpoint",
+                kind === "custom" ? "Endpoint" : "Endpoint (optional)",
+                old.endpoint,
+              )
             )}
-            {kind === "custom" && <small>The app adds /chat/completions to the API base URL.</small>}
+            {kind === "custom" && (
+              <small>The app adds /chat/completions to the API base URL.</small>
+            )}
             {kind === "anthropic" && (
               <small>
                 The app uses https://api.anthropic.com unless you enter another API base URL.
@@ -1248,7 +1337,8 @@ export function Panel(p: Props) {
               )}
             {search}
             {h.cards
-              .filter((v) => matches(v.name))
+              .filter((v) => matches([v.name, v.creator, ...(v.tags ?? [])].join(" ")))
+              .sort((a, b) => Number(!!b.favorite) - Number(!!a.favorite))
               .map((v) =>
                 nav(
                   v.name,
@@ -1325,7 +1415,9 @@ export function Panel(p: Props) {
           </>
         )
       }
-      case "Edit character":
+      case "Edit character": {
+        const greetings: string[] = form.alternate_greetings ?? more?.alternate_greetings ?? []
+        const note = more?.extensions?.depth_prompt
         return (
           card &&
           more && (
@@ -1335,6 +1427,59 @@ export function Panel(p: Props) {
               {field("personality", "Personality", more.personality, "area")}
               {field("scenario", "Scenario", more.scenario, "area")}
               {field("first_mes", "First greeting", more.first_mes, "area")}
+              <details>
+                <summary>Alternate greetings ({greetings.length})</summary>
+                {greetings.map((text, i) => (
+                  <div key={i}>
+                    <label>
+                      Greeting {i + 2}
+                      <textarea
+                        rows={3}
+                        value={text}
+                        onChange={(e) =>
+                          set(
+                            "alternate_greetings",
+                            greetings.map((g, j) => (i === j ? e.target.value : g)),
+                          )
+                        }
+                      />
+                    </label>
+                    <button
+                      onClick={() =>
+                        set(
+                          "alternate_greetings",
+                          greetings.filter((_, j) => i !== j),
+                        )
+                      }
+                    >
+                      Remove greeting {i + 2}
+                    </button>
+                  </div>
+                ))}
+                <button onClick={() => set("alternate_greetings", [...greetings, ""])}>
+                  <Plus /> Add greeting
+                </button>
+              </details>
+              <details>
+                <summary>Character note</summary>
+                {field("notePrompt", "Note", note?.prompt, "area")}
+                {field("noteDepth", "Depth", note?.depth ?? 4, "number")}
+                {pick(
+                  "noteRole",
+                  "Role",
+                  ["system", "user", "assistant"],
+                  form.noteRole ?? note?.role ?? "system",
+                )}
+              </details>
+              <details>
+                <summary>Card details</summary>
+                {toggle("favorite", "Favorite", !!more.extensions?.fav)}
+                {field("nickname", "Nickname", more.nickname)}
+                {field("creator", "Creator", more.creator)}
+                {field("character_version", "Card version", more.character_version)}
+                {field("tags", "Tags (comma-separated)", more.tags?.join(", "))}
+                {field("creator_notes", "Creator notes", more.creator_notes, "area")}
+              </details>
               <details>
                 <summary>Examples and instructions</summary>
                 {field("mes_example", "Example dialogue", more.mes_example, "area")}
@@ -1352,13 +1497,35 @@ export function Panel(p: Props) {
                 async () => {
                   if (!(form.name ?? more.name).trim()) throw Error("Enter a character name.")
                   if (Object.keys(form).length) {
+                    const { notePrompt, noteDepth, noteRole, favorite, ...data } = form
+                    if (data.tags !== undefined)
+                      data.tags = data.tags
+                        .split(",")
+                        .map((tag: string) => tag.trim())
+                        .filter(Boolean)
+                    if (favorite !== undefined) data.extensions = { fav: favorite }
+                    if (
+                      notePrompt !== undefined ||
+                      noteDepth !== undefined ||
+                      noteRole !== undefined
+                    ) {
+                      const depth = Number(noteDepth ?? note?.depth ?? 4)
+                      if (!Number.isSafeInteger(depth) || depth < 0)
+                        throw Error("Enter a whole number for the note depth.")
+                      data.extensions ??= {}
+                      data.extensions.depth_prompt = {
+                        prompt: notePrompt ?? note?.prompt ?? "",
+                        depth,
+                        role: noteRole ?? note?.role ?? "system",
+                      }
+                    }
                     await command(
                       {
                         op: "card",
                         command: { op: "update", character: card.id },
                       },
                       {
-                        upload: await upload(new Blob([json({ data: form })])),
+                        upload: await upload(new Blob([json({ data })])),
                       },
                     )
                   }
@@ -1369,6 +1536,7 @@ export function Panel(p: Props) {
             </>
           )
         )
+      }
       case "Remove character":
         return (
           card && (
@@ -2250,52 +2418,154 @@ export function Panel(p: Props) {
             })}
           </>
         )
-      case "Memory":
+      case "Memory settings":
         return (
           more && (
             <>
-              <p>
-                The summary covers {more.total - more.pending} of {more.total} messages.
-              </p>
-              {field("summary", "Summary of this branch", more.memory.summary, "area")}
-              {field("facts", "Shared facts · One per line", more.memory.facts.join("\n"), "area")}
-              <small>Chats with this character and persona share these facts.</small>
+              <p>These settings apply only to this chat.</p>
+              {memoryControls(more.settings, more.interval)}
               {button(
-                "Save memory",
-                () =>
-                  change({
+                "Save memory settings",
+                async () => {
+                  await command({
                     op: "memory",
                     command: {
-                      op: "edit",
+                      op: "configure",
                       session,
-                      summary: form.summary,
-                      facts: form.facts,
+                      interval: Number(form.memory_interval ?? more.interval),
+                      settings: JSON.stringify(memoryValues(more.settings)),
                     },
-                  }),
+                  })
+                  await refresh()
+                  close()
+                  flash("The app saved the memory settings.")
+                },
                 "primary",
               )}
-              {toggle("due", "Only update when due")}
-              {button("Update with the model", async () => {
-                abort.current = new AbortController()
-                await command(
-                  {
-                    op: "memory",
-                    command: { op: "update", session, if_due: form.due },
-                  },
-                  {},
-                  abort.current.signal,
-                )
-                await done()
-              })}
-              {busy && <button onClick={() => abort.current?.abort()}>Cancel update</button>}
             </>
           )
         )
+      case "Memory": {
+        if (!more) return <p>The app is loading memory.</p>
+        const settings = more.settings
+        const waiting = more.pending + " messages · " + more.words + " words · ~" + more.tokens + " tokens"
+        const state = !settings.enabled
+          ? "Off"
+          : settings.paused || (!more.interval && !settings.word_interval && !settings.token_interval)
+            ? "Manual"
+            : more.due
+              ? "Update due"
+              : "Automatic"
+        const dirty = form.summary !== undefined || form.facts !== undefined
+        const reload = async () => {
+          setMore(await command({ op: "memory", command: { op: "show", session } }))
+          setForm({})
+        }
+        const revision = more.revision
+        const action = async (op: "restore" | "update" | "index" | "purge") => {
+          if (dirty && !confirm("Discard your unsaved memory edits?")) return
+          if (op === "purge" && !confirm("Remove stored vectors for this chat?")) return
+          abort.current = new AbortController()
+          await command(
+            {
+              op: "memory",
+              command:
+                op === "restore"
+                  ? { op, session, revision }
+                  : op === "update"
+                    ? { op, session, if_due: false }
+                    : { op, session },
+            },
+            {},
+            abort.current.signal,
+          )
+          await reload()
+        }
+        return (
+          <>
+            <div className="memory-status">
+              <div className="row">
+                <strong>{state}</strong>
+                <span>
+                  {more.total - more.pending} of {more.total} messages
+                </span>
+              </div>
+              <progress
+                aria-label="Summary coverage"
+                max={more.total || 1}
+                value={more.total - more.pending}
+              />
+              <small>
+                {more.pending
+                  ? waiting + " since the last summary"
+                  : "The summary covers all messages."}
+              </small>
+            </div>
+            {nav("Memory settings")}
+            {field("summary", "Summary of this branch", more.memory.summary, "area")}
+            {field("facts", "Chat facts · One per line", more.memory.facts.join("\n"), "area")}
+            <small>
+              {settings.enabled && settings.facts
+                ? "Only this chat uses these facts."
+                : "The app keeps these facts out of the prompt."}
+            </small>
+            {more.legacy_facts.some((fact: string) => !more.memory.facts.includes(fact)) &&
+              button(
+                "Copy earlier shared facts",
+                () =>
+                  set(
+                    "facts",
+                    [
+                      ...new Set([
+                        ...(form.facts ?? more.memory.facts.join("\n")).split("\n").filter(Boolean),
+                        ...more.legacy_facts,
+                      ]),
+                    ].join("\n"),
+                  ),
+                "outline",
+              )}
+            {button(
+              "Save memory",
+              async () => {
+                await command({
+                  op: "memory",
+                  command: {
+                    op: "edit",
+                    session,
+                    revision,
+                    summary: form.summary,
+                    facts: form.facts,
+                  },
+                })
+                await reload()
+                flash("The app saved this chat’s memory.")
+              },
+              "primary",
+            )}
+            {settings.enabled &&
+              more.pending > 0 &&
+              button("Summarize now", () => action("update"), "outline")}
+            {more.can_restore && button("Restore previous", () => action("restore"), "outline")}
+            {settings.vectors && (
+              <>
+                <h3>Chat retrieval</h3>
+                <small>
+                  {settings.embedding_model
+                    ? more.indexed + " of " + more.chunks + " chunks indexed"
+                    : "Local search uses " + more.chunks + " chunks."}
+                </small>
+                {settings.embedding_model && button("Index chat", () => action("index"), "outline")}
+              </>
+            )}
+            {more.has_vectors && button("Remove stored vectors", () => action("purge"), "outline")}
+            {busy && <button onClick={() => abort.current?.abort()}>Cancel update</button>}
+          </>
+        )
+      }
       case "Prompt and memory": {
         const prompt = h.config.prompt,
           fields = [
             "history_limit",
-            "memory_interval",
             "context_limit",
             "output_limit",
             "protocol_margin",
@@ -2305,7 +2575,6 @@ export function Panel(p: Props) {
           ]
         const labels = [
           "History limit",
-          "Memory interval",
           "Context limit",
           "Output limit",
           "Protocol margin",
@@ -2317,7 +2586,7 @@ export function Panel(p: Props) {
         const limits = fields.map(
           (k, i) =>
             matches(k + " " + labels[i]) &&
-            field(k, labels[i], prompt[k] ?? (i === 1 ? 20 : i === 7 ? "" : 0), "number"),
+            field(k, labels[i], prompt[k] ?? (k === "note_depth" ? "" : 0), "number"),
         )
         const instructions = textKeys.map((k, i) => {
           const label = ["Main instruction", "Post history instruction", "Author’s note", "Prefill"][i]
@@ -2326,17 +2595,28 @@ export function Panel(p: Props) {
         return (
           <>
             {search}
-            <div className="paired">{limits.slice(0, 4)}</div>
+            <div className="paired">{limits.slice(0, 3)}</div>
+            {matches(
+              "Memory settings summaries facts memory interval word interval chat retrieval vectors embedding model",
+            ) && (
+              <details open={!!filter}>
+                <summary>{symbol("Memory")}Memory settings</summary>
+                <small>
+                  New chats use these settings. Each existing chat keeps its own settings.
+                </small>
+                {memoryControls(h.config.memory_defaults, prompt.memory_interval ?? 20)}
+              </details>
+            )}
             {instructions.some(Boolean) && (
               <details open={!!filter}>
                 <summary>{symbol("Instructions")}Instructions</summary>
                 {instructions}
               </details>
             )}
-            {limits.slice(4).some(Boolean) && (
+            {limits.slice(3).some(Boolean) && (
               <details open={!!filter}>
                 <summary>{symbol("Prompt budgets")}Prompt budgets</summary>
-                <div className="paired">{limits.slice(4)}</div>
+                <div className="paired">{limits.slice(3)}</div>
               </details>
             )}
             <details open={!!filter}>
@@ -2356,7 +2636,20 @@ export function Panel(p: Props) {
             {button(
               "Save defaults",
               async () => {
-                const updated = { ...prompt, ...form }
+                const updated: Data = {
+                  ...prompt,
+                  ...Object.fromEntries(
+                    Object.entries(form).filter(([k]) => !k.startsWith("mem_")),
+                  ),
+                }
+                if (
+                  Object.keys(form).some((k) => k.startsWith("mem_") || k === "memory_interval")
+                ) {
+                  updated.memory = memoryValues(h.config.memory_defaults)
+                  updated.memory_interval = Number(
+                    form.memory_interval ?? prompt.memory_interval ?? 20,
+                  )
+                }
                 fields.forEach((k) => {
                   if (updated[k] !== undefined)
                     updated[k] = updated[k] === "" ? null : Number(updated[k])

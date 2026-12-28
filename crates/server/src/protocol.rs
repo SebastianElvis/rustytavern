@@ -395,6 +395,29 @@ pub enum SessionCommand {
 #[derive(Subcommand, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum MemoryCommand {
+    /// The command changes only the memory settings of this chat.
+    Configure {
+        session: String,
+        #[arg(long)]
+        interval: Option<usize>,
+        /// The JSON object contains the memory settings to change.
+        #[arg(long, default_value = "{}")]
+        settings: String,
+    },
+    /// The command restores the previous memory on this branch.
+    Restore {
+        session: String,
+        #[arg(long)]
+        revision: Option<i64>,
+    },
+    /// The command indexes visible messages with the selected embedding model.
+    Index {
+        session: String,
+    },
+    /// The command removes the stored embeddings for this chat.
+    Purge {
+        session: String,
+    },
     Show {
         session: String,
     },
@@ -413,6 +436,8 @@ pub enum MemoryCommand {
         summary: Option<String>,
         #[arg(long)]
         facts: Option<String>,
+        #[arg(long)]
+        revision: Option<i64>,
     },
 }
 #[derive(Subcommand, Serialize, Deserialize, JsonSchema)]
@@ -670,7 +695,6 @@ pub fn spec() -> serde_json::Value {
         ("bootstrap", "get"),
         ("settings", "post"),
         ("tools", "post"),
-        ("pair", "post"),
         ("sessions/{id}", "get"),
         ("portraits/{id}", "get"),
         ("media/{id}", "get"),

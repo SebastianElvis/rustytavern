@@ -195,8 +195,31 @@ impl Card {
                 "The card exceeds the JSON limit.",
             ));
         }
-        let document: Value = serde_json::from_slice(&json)
+        let mut document: Value = serde_json::from_slice(&json)
             .map_err(Error::context("invalid_card_json", "Card JSON is invalid."))?;
+        const FIELDS: [&str; 5] = [
+            "description",
+            "personality",
+            "scenario",
+            "first_mes",
+            "mes_example",
+        ];
+        if document.get("spec").is_none()
+            && document.get("entries").is_none()
+            && document["name"].is_string()
+            && FIELDS.iter().any(|k| document[k].is_string())
+        {
+            if document["creatorcomment"].is_string() && document.get("creator_notes").is_none() {
+                document["creator_notes"] = document["creatorcomment"].clone();
+            }
+            for key in FIELDS {
+                if document.get(key).is_none() {
+                    document[key] = Value::String(String::new());
+                }
+            }
+            document =
+                serde_json::json!({"spec":"chara_card_v2","spec_version":"2.0","data":document});
+        }
         validate_document(&document)?;
         let source_hash = digest(bytes);
         let diagnostics = compatibility(&document);
@@ -291,8 +314,7 @@ impl Card {
         }
         validate_document(&self.document)?;
         if serde_json::to_vec(&self.document)?.len() > MAX_JSON_BYTES
-            || (self.diagnostics != compatibility(&self.document)
-                && self.diagnostics != diagnostics(&self.document, true))
+            || !self.valid_diagnostics(&compatibility(&self.document))
         {
             return Err(Error::new(
                 "invalid_card_identity",
@@ -368,14 +390,36 @@ impl Card {
     pub fn name(&self) -> &str {
         self.text("name")
     }
+    fn valid_diagnostics(&self, current: &[Diagnostic]) -> bool {
+        self.diagnostics == current
+            || self.diagnostics == diagnostics(&self.document, 7)
+            || self.diagnostics == diagnostics(&self.document, 6)
+    }
+    pub fn refresh_diagnostics(&mut self) -> Result<()> {
+        let current = compatibility(&self.document);
+        if !self.valid_diagnostics(&current) {
+            return Err(Error::new(
+                "invalid_card_identity",
+                "The stored card diagnostics are invalid.",
+            ));
+        }
+        self.diagnostics = current;
+        Ok(())
+    }
+
+    pub fn nickname(&self) -> &str {
+        self.data()["nickname"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(self.name())
+    }
     pub fn text(&self, field: &str) -> &str {
         self.data()[field].as_str().unwrap_or_default()
     }
 
     pub fn ensure_compatible(&self, accepted: bool) -> Result<()> {
         if !accepted
-            && self
-                .diagnostics
+            && compatibility(&self.document)
                 .iter()
                 .any(|d| d.severity == Severity::Unsupported)
         {
@@ -401,6 +445,34 @@ impl Card {
 
     pub fn embedded_asset(&self, uri: &str) -> Result<Vec<u8>> {
         self.validate()?;
+        if self.format == "png"
+            && let Some(path) = uri.strip_prefix("__asset:")
+        {
+            charx::path(path)?;
+            let key = format!("chara-ext-asset_:{path}\0");
+            let mut asset = None;
+            for (kind, data) in png_chunks(&self.original)? {
+                if kind == b"tEXt"
+                    && let Some(payload) = data.strip_prefix(key.as_bytes())
+                    && asset.replace(payload).is_some()
+                {
+                    return Err(Error::new(
+                        "invalid_asset_reference",
+                        "The PNG has duplicate asset names.",
+                    ));
+                }
+            }
+            let payload = asset.ok_or_else(|| {
+                Error::new(
+                    "invalid_asset_reference",
+                    "The PNG has no asset with this name.",
+                )
+            })?;
+            return STANDARD.decode(payload).map_err(Error::context(
+                "invalid_card_base64",
+                "The PNG asset has invalid base64 data.",
+            ));
+        }
         let archive = self.archive()?.ok_or_else(|| {
             Error::new(
                 "unsupported_asset_container",
@@ -640,11 +712,12 @@ fn validate_bounds(value: &Value, depth: usize) -> Result<()> {
 }
 
 pub fn compatibility(document: &Value) -> Vec<Diagnostic> {
-    diagnostics(document, false)
+    diagnostics(document, 8)
 }
 
 /// Older exports include diagnostics for rules that the prompt now supports.
-fn diagnostics(document: &Value, legacy: bool) -> Vec<Diagnostic> {
+fn diagnostics(document: &Value, profile: u8) -> Vec<Diagnostic> {
+    let legacy = profile == 6;
     let data = &document["data"];
     let mut diagnostics = Vec::new();
     let mut add = |code: &str, field: String, severity: Severity| {
@@ -664,6 +737,7 @@ fn diagnostics(document: &Value, legacy: bool) -> Vec<Diagnostic> {
         "post_history_instructions",
     ] {
         scan_macros(
+            profile,
             data[field].as_str().unwrap_or_default(),
             &format!("data.{field}"),
             matches!(field, "system_prompt" | "post_history_instructions"),
@@ -673,6 +747,7 @@ fn diagnostics(document: &Value, legacy: bool) -> Vec<Diagnostic> {
     if let Some(greetings) = data["alternate_greetings"].as_array() {
         for (i, greeting) in greetings.iter().enumerate() {
             scan_macros(
+                profile,
                 greeting.as_str().unwrap_or_default(),
                 &format!("data.alternate_greetings.{i}"),
                 false,
@@ -680,8 +755,27 @@ fn diagnostics(document: &Value, legacy: bool) -> Vec<Diagnostic> {
             );
         }
     }
+    if profile >= 8
+        && let Some(note) = data["extensions"]["depth_prompt"]["prompt"].as_str()
+    {
+        scan_macros(
+            profile,
+            note,
+            "data.extensions.depth_prompt.prompt",
+            false,
+            &mut add,
+        );
+    }
     if let Some(extensions) = data["extensions"].as_object() {
         for (name, value) in extensions {
+            if profile >= 8
+                && matches!(
+                    name.as_str(),
+                    "depth_prompt" | "talkativeness" | "fav" | "world" | "nsfw"
+                )
+            {
+                continue;
+            }
             let script =
                 name.to_lowercase().contains("script") || name.to_lowercase().contains("trigger");
             if !value.is_null()
@@ -705,7 +799,7 @@ fn diagnostics(document: &Value, legacy: bool) -> Vec<Diagnostic> {
         }
     }
     let book = &data["character_book"];
-    if book["recursive_scanning"].as_bool() == Some(true) {
+    if profile < 8 && book["recursive_scanning"].as_bool() == Some(true) {
         add(
             "unsupported_lore_rule",
             "data.character_book.recursive_scanning".into(),
@@ -715,9 +809,16 @@ fn diagnostics(document: &Value, legacy: bool) -> Vec<Diagnostic> {
     if let Some(entries) = book["entries"].as_array() {
         for (i, entry) in entries.iter().enumerate() {
             let base = format!("data.character_book.entries.{i}");
+            if profile >= 8 && (entry["enabled"] == false || entry["disable"] == true) {
+                continue;
+            }
             let ext = &entry["extensions"];
             let position = ext["position"].as_u64();
-            if !legacy && !ext["position"].is_null() && !matches!(position, Some(0 | 1 | 4)) {
+            if !legacy
+                && !ext["position"].is_null()
+                && !matches!(position, Some(0 | 1 | 4))
+                && !(profile >= 8 && matches!(position, Some(0..=7)))
+            {
                 add(
                     "unsupported_lore_position",
                     format!("{base}.extensions.position"),
@@ -736,11 +837,24 @@ fn diagnostics(document: &Value, legacy: bool) -> Vec<Diagnostic> {
                 );
             }
             scan_macros(
+                profile,
                 entry["content"].as_str().unwrap_or_default(),
                 &format!("{base}.content"),
                 false,
                 &mut add,
             );
+            if profile >= 8 {
+                for key in ["automation_id", "automationId"] {
+                    let v = entry.get(key).unwrap_or(&ext[key]);
+                    if v == true || v.as_str().is_some_and(|s| !s.is_empty()) {
+                        add(
+                            "unsupported_lore_rule",
+                            format!("{base}.{key}"),
+                            Severity::Unsupported,
+                        );
+                    }
+                }
+            }
             for key in [
                 "use_regex",
                 "recursive",
@@ -758,6 +872,20 @@ fn diagnostics(document: &Value, legacy: bool) -> Vec<Diagnostic> {
                     && !value.is_null()
                     && value != &Value::Bool(false)
                 {
+                    if profile >= 8
+                        && match key {
+                            "probability" => {
+                                value.as_f64().is_some_and(|n| (0.0..=100.0).contains(&n))
+                            }
+                            "selectiveLogic" | "selective_logic" => {
+                                matches!(value.as_u64(), Some(0..=3))
+                            }
+                            "use_regex" | "recursive" | "match_whole_words" => value.is_boolean(),
+                            _ => value.is_u64(),
+                        }
+                    {
+                        continue;
+                    }
                     if !legacy
                         && match key {
                             "probability" => value.as_f64() == Some(100.0),
@@ -791,7 +919,28 @@ fn diagnostics(document: &Value, legacy: bool) -> Vec<Diagnostic> {
     diagnostics
 }
 
+/// The caller supplies the text after the first pair of opening braces.
+pub fn macro_end(tail: &str) -> Option<usize> {
+    let mut depth = 1;
+    let mut i = 0;
+    while i + 1 < tail.len() {
+        match &tail.as_bytes()[i..i + 2] {
+            b"{{" if depth >= 8 => return None,
+            b"{{" => depth += 1,
+            b"}}" if depth == 1 => return Some(i),
+            b"}}" => depth -= 1,
+            _ => {
+                i += 1;
+                continue;
+            }
+        }
+        i += 2;
+    }
+    None
+}
+
 fn scan_macros(
+    profile: u8,
     text: &str,
     field: &str,
     original: bool,
@@ -800,16 +949,75 @@ fn scan_macros(
     let mut rest = text;
     while let Some(start) = rest.find("{{") {
         let tail = &rest[start + 2..];
-        let Some(end) = tail.find("}}") else {
+        let Some(end) = (if profile >= 8 {
+            macro_end(tail)
+        } else {
+            tail.find("}}")
+        }) else {
             add("unsupported_macro", field.into(), Severity::Unsupported);
             break;
         };
         let key = &tail[..end];
+        if profile >= 8 && (rest[..start].ends_with('\\') || supported_macro(key, original)) {
+            if !rest[..start].ends_with('\\')
+                && key.contains("{{")
+                && !key.trim_start().starts_with("//")
+            {
+                scan_macros(profile, key, field, original, add);
+            }
+            rest = &tail[end + 2..];
+            continue;
+        }
         if !(matches!(key, "char" | "user") || original && key == "original") {
             add("unsupported_macro", field.into(), Severity::Unsupported);
         }
         rest = &tail[end + 2..];
     }
+}
+
+fn supported_macro(key: &str, original: bool) -> bool {
+    let key = key.trim().to_ascii_lowercase();
+    let name = key.split([':', ' ']).next().unwrap_or_default();
+    key.starts_with("//")
+        || original && name == "original"
+        || matches!(
+            name,
+            "char"
+                | "user"
+                | "charname"
+                | "user_name"
+                | "char_name"
+                | "comment"
+                | "reverse"
+                | "hidden_key"
+                | "outlet"
+                | "random"
+                | "pick"
+                | "roll"
+                | "newline"
+                | "space"
+                | "trim"
+                | "noop"
+                | "description"
+                | "personality"
+                | "scenario"
+                | "persona"
+                | "mesexamples"
+                | "mesexamplesraw"
+                | "charprompt"
+                | "charjailbreak"
+                | "chardepthprompt"
+                | "creatornotes"
+                | "lastmessage"
+                | "lastusermessage"
+                | "lastcharmessage"
+                | "lastmessageid"
+                | "input"
+                | "group"
+                | "groupnotmuted"
+                | "charifnotgroup"
+                | "version"
+        )
 }
 
 fn png_chunks(bytes: &[u8]) -> Result<Vec<(&[u8], &[u8])>> {

@@ -5,7 +5,7 @@
 Run `rtcli` or `rtcli web` to open the web app. See [First chat](web.md#first-chat).
 The CLI starts `rustytavernd` when necessary. Both clients share one home.
 Run `rtcli stop` to stop the daemon. Use `--home DIR` for each command that uses another home.
-The [daemon guide](web.md) explains setup, pairing, upgrades and local approval.
+The [daemon guide](web.md) explains setup, browser access, upgrades and local approval.
 The [feature map](compatibility.md#client-features) lists the browser controls for CLI operations.
 The examples use the compatibility alias `rustytavern` for `rustytavern-cli`.
 
@@ -211,7 +211,7 @@ output_limit = 8192
 lore_budget = 32768
 example_budget = 8192
 history_limit = 0                     # 0 keeps every message that fits the context limit
-memory_interval = 20                  # the new messages between memory updates; 0 turns the memory off
+memory_interval = 20                  # The message trigger counts visible messages.
 main_instruction = "You act as {{char}}."
 post_history_instruction = "..."      # the text after the chat; other apps call it the jailbreak
 post_history_role = "user"            # optional: system (default) or user
@@ -263,15 +263,87 @@ The `config show` command prints the configuration and hides API keys and MCP en
 
 ### Memory commands
 
+Open **Chat settings → Memory** to see the summary, facts and coverage of the active branch.
+Use **Memory settings** to change this chat. Use **App settings → Prompt and memory → Memory settings** for new chats.
+The browser checks the triggers after each completed reply. A summary update makes a separate request to the chat model.
+Scripts can call `memory update SESSION_ID --if-due`.
+
+Each chat keeps its own facts. An old chat with a saved summary record starts with its previous facts.
+**Copy earlier shared facts** adds the old list to the editor. **Save memory** saves a private copy.
+**Restore previous** restores the earlier summary and facts for the visible branch.
+Each update reads the previous summary, its facts and only the messages after that checkpoint.
+New messages can arrive during an update. The next update includes those messages.
+An automatic update returns `superseded: true` if a branch change or a newer memory edit makes the result obsolete.
+An edit, a retry or a hidden message can invalidate a checkpoint.
+The app then uses the last matching summary and its facts together.
+The app keeps the visible messages in the prompt while they fit the context and history limits.
+The transcript retains the original messages. A new fork starts with the copied transcript and its own empty memory.
+
 ```sh
 rustytavern memory show SESSION_ID
 rustytavern memory update SESSION_ID            # update now
-rustytavern memory update SESSION_ID --if-due   # update after the memory interval only
+rustytavern memory update SESSION_ID --if-due
+rustytavern memory restore SESSION_ID
+rustytavern memory configure SESSION_ID --interval 12 --settings '{"word_interval":800,"target_words":250}'
+rustytavern memory configure SESSION_ID --settings '{"vectors":true,"matches":3}'
 rustytavern memory edit SESSION_ID --summary TEXT --facts $'Fact one.\nFact two.'
 ```
 
 The `memory update` command uses the model and the provider settings of the session. The result holds `updated`, `memory`, and `pending`.
 An empty `--summary` removes the summary. The `--facts` value has one fact on each line.
+
+#### Summary settings
+
+The following example sets the defaults in `config.toml`. The app saves the same values from the memory editor.
+
+```toml
+[prompt]
+memory_interval = 20
+
+[prompt.memory]
+schema_version = 2
+enabled = true
+paused = false
+facts = true
+word_interval = 0
+token_interval = 0
+keep_recent_tokens = 2048
+target_words = 400
+response_tokens = 0
+max_messages = 0
+prompt = "Summarize the story of {{user}} and {{char}} in {{words}} words."
+template = "Earlier events — {{summary}}"
+position = "before_history"
+role = "system"
+depth = 2
+```
+
+- The first message, word or token interval that the chat reaches triggers an update. Zero disables that trigger.
+- A legacy prompt without a memory table still disables memory when `memory_interval` equals zero.
+- `paused` stops automatic summaries. You can still use **Summarize now** when new messages exist.
+- `enabled = false` excludes summaries and facts from chat and scene prompts. The app keeps the saved data.
+- `facts = false` excludes facts from prompts and updates. The model can supply up to 40 facts per update.
+- `response_tokens = 0` uses the chat output limit. `max_messages = 0` allows as many messages as the request limits permit.
+- Rig estimates the recent token count. The prompt keeps the latest message and all messages after the summary.
+- The placement options are `before_main`, `after_main`, `before_history` and `depth`. Depth zero follows the latest message.
+- The summary and facts use the selected role. The roles are `system`, `user` and `assistant`.
+
+#### Chat retrieval
+
+Enable **Recall relevant messages** to search the visible branch. Retrieval works independently of summaries.
+The default search compares local TF-IDF vectors. It includes the current input in the query.
+The optional **Embedding model** sends visible chat text to the chat provider. The provider can charge for indexing.
+This option requires the OpenAI embeddings interface on an OpenAI, OpenRouter or custom connection.
+Use **Index chat** to index earlier messages. The browser indexes new text after a reply.
+The semantic query uses recent messages from the index. It excludes the unsent input.
+Inspection and replay never call the embedding model.
+
+- `query_messages` selects recent messages. `retain` protects recent messages from retrieval.
+- `matches` limits the number of results. `threshold` sets the minimum cosine similarity from 0 to 1.
+- `chunk_size` sets the number of characters in each chunk. The app takes the best chunk per message.
+- `vector_position` and `vector_depth` control placement. The `vector_template` field must contain `{{messages}}` once.
+- `memory index SESSION_ID` fills the local embedding cache. `memory purge SESSION_ID` clears the cache.
+- Disable retrieval before you clear the cache to prevent automatic indexing after the next reply.
 
 ### Session settings
 
@@ -295,9 +367,15 @@ A message accepts `--message TEXT` or `--message-file PATH`. A message-file valu
 
 ### Character archives
 
-The `card import PATH` command accepts JSON, PNG, and CHARX cards. The `card export CHARACTER_ID --output PATH` command returns original bytes.
+The `card import PATH` command accepts legacy, CCv2 and CCv3 cards. It reads JSON, PNG, JPEG and CHARX files.
+The app refreshes diagnostics on existing cards. You can keep the same card ID.
+Use **Characters → Edit character** to edit greetings, tags, creator details and the character note.
+Choose a note role and depth. Depth zero places the note after the current message.
+The nickname supplies `{{char}}` in prompts and greetings.
+The `card export CHARACTER_ID --output PATH` command returns original bytes.
 The `--normalized` option exports card JSON. The `--patch PATH` option applies a JSON merge patch and retains the input container format.
-The `card asset CHARACTER_ID --uri URI --output PATH` command writes one embedded CHARX asset. The command requires an exact `embeded://` URI.
+The `card asset CHARACTER_ID --uri URI --output PATH` command writes one embedded asset.
+Use an exact `embeded://` URI for CHARX files. Use `__asset:` and the exact asset path for PNG files.
 The command validates the asset before it creates the output file.
 
 Use `card update CHARACTER_ID --patch PATH` to apply a JSON merge patch to the card document.
@@ -579,15 +657,14 @@ Old generations retain their selections. Native exports archive every referenced
 
 ### Prompt profiles
 
-The `core-v1` profile uses portable books. The profile scans the submitted message and saved history.
-The profile applies each book's `scan_depth`. The profile retains the embedded book first.
-The profile then uses standalone books in selection order. Each book sorts its matches by `insertion_order` and source position.
-The profile prefixes standalone lore IDs with the archive ID. The profile applies the shared lore and context budgets after prompt hooks.
-The profile expands `{{char}}` and `{{user}}` in lore text.
-
-The profile reports unsupported portable rules through diagnostics. Recursive scanning and per-book `token_budget` require explicit acceptance of reduced behavior.
-The shared `lore_budget` remains the execution limit. Native World Info execution remains unsupported in `core-v1`.
-The runtime rejects that execution even when the session accepts reduced behavior. The format and store still retain those archives for exact export.
+The `core-v1` profile reads character books, `lorebook_v3` books and native SillyTavern World Info files.
+The compiler uses the embedded book first. It skips identical copies. Each standalone entry ID includes its archive ID.
+The compiler checks recent chat messages against literal keys and regular expressions.
+Use `use_regex: true` for CCv3 patterns. Use `/harbou?r/i` for a SillyTavern regex key.
+An empty secondary list adds no requirement. An invalid pattern prevents activation.
+The compiler checks each book's budget before the shared lore and context budgets.
+Use **Chat settings → Inspect prompt** to check the result.
+See [Worldbook records](compatibility.md#worldbook-records) for the rule list and limits.
 A replacement profile implements `PromptProfile::draft_with_worldbooks` to execute other rules. The default trait method rejects a nonempty selection.
 
 The [worldbook tests](../crates/tavern/tests/worldbooks.rs) check requests, replay, restart, limits, export validation, and migration. The [database figure](architecture.md#db-model) shows SQL and logical references.
