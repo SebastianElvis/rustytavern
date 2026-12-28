@@ -30,3 +30,6 @@ The [protocol guide](../../docs/developer.md#external-card-source-protocol) defi
 ```sh
 cargo test --locked -p rustytavern --test runtime --test agent_loop --test providers --test tool_provider --test sources --test plugins
 ```
+
+The agent checks approval for media tools. Rig checks the input type of shared files.
+See [Images and videos](../../docs/user-guide.md#images-and-videos).

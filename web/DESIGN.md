@@ -112,7 +112,7 @@ components:
 
 **Creative North Star: "The open page"**
 
-The transcript reads like a page of dialogue. Both speakers use the same left margin. Names and small portraits identify each speaker.
+The transcript shows user messages on the left and character messages on the right. Each chat bubble has a speaker name and a portrait.
 
 The composer stays below the transcript. One Tools button opens the panel for Skills and MCP servers.
 
@@ -120,7 +120,7 @@ The composer stays below the transcript. One Tools button opens the panel for Sk
 
 - Warm ivory background
 - Serif messages and sans serif controls
-- One composer with Tools and Send
+- One composer with Tools, Media and Send
 
 ## Colors
 
@@ -164,7 +164,7 @@ The transcript and composer share a center line and a maximum width of 780px.
 
 The navigation column uses 20vw within a range of 260px to 304px.
 The right panel uses 405px. Each column scrolls independently.
-Messages use a 20px gap beside the portrait. The default gap between messages is 36px.
+Messages use a 14px gap beside the portrait. At transcript widths of 600px or less, each portrait sits beside the name. The default gap between messages is 36px.
 
 | Maximum width | Change |
 | --- | --- |
@@ -172,7 +172,7 @@ Messages use a 20px gap beside the portrait. The default gap between messages is
 | 1120px | The header hides the text on the chat settings button. |
 | 960px | Navigation opens over the chat. |
 | 800px | The panel fills the window. The chat uses 16px side margins and 18px titles. |
-| 520px | Messages omit portraits. The line height falls to 1.47. |
+| 520px | The line height falls to 1.47. |
 
 ## Elevation & Depth
 
@@ -206,4 +206,4 @@ Buttons use 10px corners. The composer and approval request use 17px corners.
 ### Don't:
 
 - **Don't** use color alone to identify a speaker.
-- **Don't** put each message in a separate box.
+- **Don't** align the text inside character messages to the right.

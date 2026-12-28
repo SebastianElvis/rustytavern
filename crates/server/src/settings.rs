@@ -11,7 +11,7 @@ pub fn redacted(app: &Application, local: bool) -> rustytavern::Result<Value> {
     for profile in config.providers.values_mut() {
         profile.api_key = None;
     }
-    Ok(serde_json::to_value(config)?)
+    config.redacted()
 }
 pub fn check(req: &protocol::Request, local: bool) -> Result<()> {
     if local {
@@ -26,6 +26,7 @@ pub fn check(req: &protocol::Request, local: bool) -> Result<()> {
             command: SessionCommand::Set { key, .. } | SessionCommand::Unset { key, .. },
         } if !(key == "plugins.enabled"
             || key == "plugins.agent"
+            || key.starts_with("media.")
             || key.starts_with("plugins.agent.")) =>
         {
             return Err(forbidden().into());
@@ -48,7 +49,10 @@ pub fn check(req: &protocol::Request, local: bool) -> Result<()> {
         | Command::Worldbook {
             command: WorldbookCommand::Bind { .. },
         } if req.expected_version.is_none() => return Err(invalid().into()),
-        Command::Plugin {
+        Command::Media {
+            command: MediaCommand::Setup { .. },
+        }
+        | Command::Plugin {
             command:
                 PluginCommand::Enable { .. }
                 | PluginCommand::Disable { .. }

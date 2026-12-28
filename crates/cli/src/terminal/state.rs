@@ -16,6 +16,15 @@ pub(super) const COMMANDS: &[(&str, &str)] = &[
     ("/messages", "Rewind, edit, branch, or hide a message"),
     ("/continue", "Extend the last reply"),
     ("/impersonate", "Let the model write your next message"),
+    (
+        "/image",
+        "Generate an image from a prompt or the last message",
+    ),
+    (
+        "/video",
+        "Generate a video from a prompt or the last message",
+    ),
+    ("/media", "Review media jobs in this chat"),
     ("/memory", "Show, edit, or update the memory of this chat"),
     ("/export", "Export this chat"),
     ("/prompt", "Inspect the next model request"),

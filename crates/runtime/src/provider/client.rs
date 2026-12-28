@@ -130,6 +130,33 @@ pub fn agent(
             ChatMessage::Assistant { content } => Message::assistant(content),
         })
         .collect();
+    if !request.attachments.is_empty() {
+        use rig_core::message::UserContent;
+        let unsupported = || {
+            Error::new(
+                "unsupported_media",
+                "The chat model does not support this attachment.",
+            )
+        };
+        let Some(Message::User { content }) = messages
+            .iter_mut()
+            .rev()
+            .find(|m| matches!(m, Message::User { .. }))
+        else {
+            return Err(unsupported());
+        };
+        for item in &request.attachments {
+            let supported = match item {
+                UserContent::Image(_) => spec.is_some_and(|s| s.input.image),
+                UserContent::Video(_) => spec.is_some_and(|s| s.input.video),
+                _ => false,
+            };
+            if !supported {
+                return Err(unsupported());
+            }
+            content.push(item.clone());
+        }
+    }
     let prompt = messages.pop().ok_or_else(|| {
         Error::new(
             "invalid_provider_request",

@@ -4,6 +4,7 @@ use crate::{
     SessionExport,
 };
 use rustytavern_core::card::{Card, WorldBook};
+use rustytavern_core::media::{MediaJob, Status};
 use rustytavern_core::{Error, Result};
 pub use rustytavern_core::{new_id, now_ms};
 use serde::Serialize;
@@ -48,8 +49,21 @@ impl PluginStateSnapshot {
     }
 }
 
+fn unsupported_media() -> Error {
+    Error::new("unsupported_media_store", "The store cannot save media.")
+}
 /// A backend applies each mutation within one atomic transaction.
 pub trait StoreBackend: Send + Sync {
+    fn save_media(&self, _job: &MediaJob, _previous: Option<Status>) -> Result<()> {
+        Err(unsupported_media())
+    }
+    fn media_job(&self, _id: &str) -> Result<MediaJob> {
+        Err(unsupported_media())
+    }
+    /// The store returns the active jobs when the caller omits the session.
+    fn media_jobs(&self, _session: Option<&str>) -> Result<Vec<MediaJob>> {
+        Err(unsupported_media())
+    }
     fn save_worldbook(&self, _book: &WorldBook) -> Result<()> {
         Err(Error::new(
             "unsupported_worldbook_store",

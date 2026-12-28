@@ -166,7 +166,10 @@ impl AgentHook for PolicyHook {
             return DispatchAction::stop("tool_step_limit");
         }
         let confirm = &self.policy.confirm_tools;
-        if confirm.contains(name) || confirm.contains("*") {
+        if confirm.contains(name)
+            || confirm.contains("*")
+            || matches!(name.as_str(), "generate_image" | "generate_video")
+        {
             let call_id = match event.call_id {
                 Some(call_id) => call_id.to_string(),
                 None => event.id.to_string(),

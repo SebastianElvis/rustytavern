@@ -18,7 +18,13 @@ rustytavern-session.workspace = true
 rustytavern-runtime.workspace = true
 async-trait.workspace = true
 rmcp = { workspace = true, optional = true }
-rig-core.workspace = true
+rig-core = { workspace = true, features = ["image"] }
+rig-reqwest.workspace = true
+base64.workspace = true
+image.workspace = true
+reqwest = { workspace = true, features = ["multipart"] }
+zip.workspace = true
+tempfile.workspace = true
 rig-rmcp = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
@@ -38,11 +44,9 @@ clap.workspace = true
 crc32fast.workspace = true
 futures-util.workspace = true
 jsonschema.workspace = true
-zip.workspace = true
 rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tempfile.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 

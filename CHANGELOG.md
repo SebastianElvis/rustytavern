@@ -8,6 +8,9 @@ The project uses [Semantic Versioning](https://semver.org/). Before version 1.0.
 
 ### Added
 
+- Users can generate images and videos from the current chat. Each model is optional.
+- The browser shows media progress and a cancel button.
+
 - The `rustytavernd` daemon serves the terminal and browser on one computer.
 - Run `rtcli web` to open the browser. Run `rtcli stop` to stop the daemon.
 - The browser supports character chats, model selection, skills, MCP servers and tool approvals.
@@ -19,6 +22,9 @@ The project uses [Semantic Versioning](https://semver.org/). Before version 1.0.
 - A version 4 session export schema that describes worldbook archives.
 
 ### Changed
+
+- The browser shows user chat bubbles on the left and character chat bubbles on the right.
+- The store upgrades the database to version 6. Session exports with media use version 5.
 
 - The `rustytavern-cli` client starts the daemon when necessary.
 - Local builds and release archives include the `rtcli` and `rtd` aliases.

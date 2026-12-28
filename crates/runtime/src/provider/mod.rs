@@ -24,6 +24,8 @@ pub type CompletionModel = rig_core::DynModel<rig_core::operation::Completion>;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PreparedRequest {
+    #[serde(skip)]
+    pub attachments: Vec<rig_core::message::UserContent>,
     #[serde(default)]
     pub contract_id: String,
     pub protocol: ProviderKind,

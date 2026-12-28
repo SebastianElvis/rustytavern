@@ -66,6 +66,104 @@ pub(crate) async fn execute(
     if settings_tag.is_some_and(|t| t != tag) {
         return Err(crate::stale());
     }
+    if let Command::Media { command } = command {
+        use rustytavern::media::*;
+        match command {
+            MediaCommand::Setup { provider, only } => {
+                if app.config.media.is_some()
+                    || app.config.provider(&provider)?.kind != ProviderKind::OpenRouter
+                {
+                    return Err(Error::new(
+                        "configuration",
+                        "Select an OpenRouter provider for a home without media settings.",
+                    ));
+                }
+                let mut media = MediaConfig::openrouter(&provider)?;
+                if let Some(kind) = only {
+                    match serde_json::from_value(json!(kind))? {
+                        MediaKind::Image => media.default_video_profile = None,
+                        MediaKind::Video => media.default_image_profile = None,
+                    }
+                    media.profiles.retain(|name, _| name == &kind);
+                }
+                app.config.media = Some(media);
+                server.save(&app, &tag)?;
+                output.write(&app.config.redacted()?["media"])?;
+            }
+            MediaCommand::Models { profile } => output.write(&app.media_models(&profile).await?)?,
+            MediaCommand::Generate {
+                session,
+                kind,
+                message,
+                prompt,
+                negative,
+                style,
+                profile,
+                seed,
+                source,
+                preview,
+            } => {
+                let job = app.prepare_media(
+                    &session,
+                    serde_json::from_value(json!(kind))?,
+                    MediaInput {
+                        message,
+                        prompt,
+                        negative,
+                        style,
+                        profile,
+                        seed,
+                        source,
+                    },
+                )?;
+                if !preview {
+                    app.store.save_media(&job, None)?;
+                }
+                output.write(&job)?;
+            }
+            MediaCommand::Character {
+                character,
+                appearance,
+                negative,
+                style,
+                reference,
+            } => {
+                app.store.card(&character)?;
+                let settings = Character {
+                    appearance_prompt: appearance.unwrap_or_default(),
+                    negative_prompt: negative.unwrap_or_default(),
+                    default_style: style,
+                    reference_asset_uri: reference,
+                };
+                app.store
+                    .state_write(CHARACTER, &character, &json!(settings))?;
+                output.write(&settings)?;
+            }
+            MediaCommand::Import {
+                session, message, ..
+            } => {
+                output.write(&app.import_image(session, message, bytes()?).await?)?;
+            }
+            MediaCommand::List { session } => {
+                output.write(&app.store.media_jobs(Some(&session))?)?
+            }
+            MediaCommand::Status { id } => output.write(&app.store.media_job(&id)?)?,
+            MediaCommand::Share { id, off } => {
+                let mut job = app.store.media_job(&id)?;
+                if job.asset.is_none() {
+                    return Err(crate::invalid());
+                }
+                job.send_to_model = !off;
+                app.store.save_media(&job, Some(Status::Completed))?;
+                output.write(&job)?;
+            }
+            MediaCommand::Cancel { id } => output.write(&app.cancel_media(&id)?)?,
+            MediaCommand::Export { id, .. } => {
+                output.download(&app.media_bytes(&app.store.media_job(&id)?)?)?
+            }
+        }
+        return Ok(output);
+    }
     let mut candidate = None;
     if let Command::Session {
         command: SessionCommand::Set { session, key, .. } | SessionCommand::Unset { session, key },
@@ -328,7 +426,11 @@ pub(crate) async fn execute(
                 )?;
             }
         }
-        Command::PluginAlias(_) | Command::Web | Command::Stop | Command::Authorize { .. } => {
+        Command::Media { .. }
+        | Command::PluginAlias(_)
+        | Command::Web
+        | Command::Stop
+        | Command::Authorize { .. } => {
             return Err(Error::new(
                 "invalid_command",
                 "The client owns this command.",
@@ -756,14 +858,11 @@ pub(crate) async fn execute(
             events: _,
             idempotency_key,
         } => {
+            let config = runtime.provider_config(&session).await?;
             output.handle = Some(
                 runtime
-                    .start(
-                        &session,
-                        &input.read()?,
-                        idempotency_key.as_deref(),
-                        runtime.provider_config(&session).await?,
-                    )
+                    .with_attachments(app.chat_attachments(&session)?)
+                    .start(&session, &input.read()?, idempotency_key.as_deref(), config)
                     .await?,
             );
         }

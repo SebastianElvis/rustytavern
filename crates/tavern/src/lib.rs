@@ -3,6 +3,7 @@
 pub mod app;
 pub mod config;
 pub mod extension;
+pub mod media;
 pub mod plugins;
 pub use rustytavern_core::card;
 pub use rustytavern_core::{Error, Result, digest, error};

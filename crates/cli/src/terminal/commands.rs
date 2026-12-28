@@ -12,6 +12,28 @@ impl Ui {
             "/branch" => "/messages",
             other => other,
         };
+        let (action, prompt) = name.split_once(' ').unwrap_or((name, ""));
+        if matches!(action, "/image" | "/video" | "/media") {
+            let session = self.active()?;
+            let command = if action == "/media" {
+                MediaCommand::List { session }
+            } else {
+                MediaCommand::Generate {
+                    session,
+                    kind: action[1..].into(),
+                    prompt: (!prompt.is_empty()).then(|| prompt.into()),
+                    negative: None,
+                    profile: None,
+                    message: None,
+                    style: None,
+                    source: None,
+                    seed: None,
+                    preview: false,
+                }
+            };
+            self.command(Command::Media { command }, After::View("Media"));
+            return Ok(());
+        }
         match name {
             "/worldbook" => {
                 let target = self

@@ -79,6 +79,8 @@ The [browser types](../web/src/api.d.ts) come from the command schema.
 | `GET /bootstrap?offset=0` | The daemon returns 50 chats, library summaries, public settings and a settings tag. |
 | `GET /sessions/{id}` | The daemon returns the selected branch, alternatives and the last generation. Use `before` and `version` for earlier pages. |
 | `GET /portraits/{id}` | The daemon returns the PNG card or its embedded portrait. |
+| `GET /media/{id}` | The daemon returns the image or video for a completed job. |
+| `GET /media/{id}/events` | The daemon sends the current job as a server-sent event each second until the job ends. |
 | `POST /commands` | The daemon runs a shared command. A generation returns `generation_id`. An export returns `download` with base64 data. |
 | `POST /settings` | The daemon checks the settings tag. It saves the change or returns an approval ID. |
 | `POST /tools` | The daemon lists tools, reads skill instructions, previews a card or tests one MCP connection. |
