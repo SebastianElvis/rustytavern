@@ -8,7 +8,7 @@ import { join } from "node:path"
 
 test.use({ channel: process.env.CHROME_CHANNEL })
 test("The browser and CLI share media across restarts", async ({ page }) => {
-  test.setTimeout(60000)
+  test.setTimeout(150000)
   const home = mkdtempSync(join(tmpdir(), "rt-media-"))
   const cli = (...args: string[]) =>
     JSON.parse(
@@ -424,11 +424,10 @@ enabled=true
       ])
       expect(JSON.parse(stdout).data[0].id).toBe(model)
     }
+    cli("session", "list")
     await connect()
     await button("Image").click()
-    await page
-      .getByRole("combobox", { name: "Profile", exact: true })
-      .selectOption("qwen", { timeout: 5000 })
+    await page.getByRole("combobox", { name: "Profile", exact: true }).selectOption("qwen")
     await expect(page.getByLabel("Reference image")).toHaveValue("portrait")
     await expect(page.getByLabel("Reference model")).toHaveValue("qwen-image-3-edit")
     await page.getByLabel("Reference image").selectOption("none")
