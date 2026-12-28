@@ -160,6 +160,8 @@ test("The browser and CLI share media across restarts", async ({ page }) => {
   const endpoint = "http://127.0.0.1:" + (mock.address() as { port: number }).port
   const button = (name: string) => page.getByRole("button", { name, exact: true })
   const connect = async () => {
+    // The first session command initializes the runtime after each daemon restart.
+    cli("session", "list")
     const { port, token } = JSON.parse(readFileSync(join(home, ".rustytavern-server.json"), "utf8"))
     const res = await fetch("http://127.0.0.1:" + port + "/api/v1/control/web", {
       method: "POST",
@@ -424,7 +426,6 @@ enabled=true
       ])
       expect(JSON.parse(stdout).data[0].id).toBe(model)
     }
-    cli("session", "list")
     await connect()
     await button("Image").click()
     await page.getByRole("combobox", { name: "Profile", exact: true }).selectOption("qwen")
@@ -547,7 +548,6 @@ allow_loopback=true
 api_key="fixture-value"
 `,
     )
-    cli("session", "list")
     await connect()
     await page.route("**/api/v1/settings", (route) => {
       const query = route.request().postDataJSON()?.media_catalog
