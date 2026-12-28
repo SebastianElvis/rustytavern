@@ -5,7 +5,7 @@ Each reader uses the same host contracts for durable state, permissions, cancell
 
 ## Local clients
 
-The [HTTP API](web.md#http-api) connects the terminal, scripts and browser to the daemon.
+The [HTTP API](web.md#http-api) connects the CLI and browser to the daemon.
 The [server crate](../crates/server/README.md) owns shared commands.
 The [browser guide](../web/README.md) explains schema generation and browser tests.
 
@@ -15,7 +15,7 @@ The [browser guide](../web/README.md) explains schema generation and browser tes
 | --- | --- | --- |
 | Library embedder | The [architecture](architecture.md#current-implementation) and [library configuration interface](user-guide.md#library-interface). | The developer assembles services, creates sessions, calls typed operations, and supplies optional adapters. |
 | Plugin developer | The [native interface](#native-interface) and [standard services](#essential-plugins). | The developer implements behavior, declares grants and dependencies, registers services, and verifies cleanup. |
-| Extension author | The [extension interface](#extensions). | The author changes the application appearance. An extension cannot change agent behavior or agent context. |
+| Extension author | The [extension interface](#extensions). | The author changes the appearance of an embedded application. An extension cannot change agent behavior or agent context. |
 | Contributor | The [workspace boundaries](architecture.md#workspace-boundaries) and [root checks](../CONTRIBUTING.md#run-the-checks). | The contributor changes the owning crate, preserves public contracts, and runs checks for the change. |
 
 The current native API remains experimental. A roadmap requirement does not create an implemented service contract.
@@ -560,7 +560,7 @@ The author must test failure rollback, restart, disable, uninstall, and denied c
 
 ## Extensions
 
-An extension changes how an application looks. An extension cannot change agent behavior or agent context.
+An embedded application can use an extension to set message colors. An extension cannot change agent behavior or agent context.
 A plugin does that work. An extension cannot contain plugins, commands, or grants.
 The [extension module](../crates/tavern/src/extension.rs) defines `Extension` and `theme`.
 
@@ -579,9 +579,9 @@ assistant_bubble = "magenta"
 | `user_bubble` | The optional color sets the user bubble. |
 | `assistant_bubble` | The optional color sets the character bubble. |
 
-A color is a name, such as `magenta`, or a hex value, such as `#5f87ff`. The terminal keeps its default for an invalid color.
+A color is a name, such as `magenta`, or a hex value, such as `#5f87ff`.
 The configuration rejects unknown fields. `theme` merges the extensions in name order. A later name overrides an earlier name.
-The terminal reads the theme when it starts. The `extension list` command prints the extensions.
+The `extension list` command prints the extensions. The web app ignores these colors.
 The [configuration tests](../crates/tavern/tests/configuration.rs) cover themes and rejected fields.
 
 ## External card-source protocol

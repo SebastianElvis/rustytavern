@@ -23,7 +23,7 @@ The project uses [Semantic Versioning](https://semver.org/). Before version 1.0.
 - Users can generate images and videos from the current chat. Each model is optional.
 - The browser shows media progress and a cancel button.
 
-- The `rustytavernd` daemon serves the terminal and browser on one computer.
+- The `rustytavernd` daemon serves the CLI and web app on one computer.
 - Run `rtcli web` to open the browser. Run `rtcli stop` to stop the daemon.
 - The browser supports character chats, model selection, skills, MCP servers and tool approvals.
 
@@ -34,6 +34,9 @@ The project uses [Semantic Versioning](https://semver.org/). Before version 1.0.
 - A version 4 session export schema that describes worldbook archives.
 
 ### Changed
+
+- The web app replaces the terminal interface. Both `rtcli` and `rtcli web` open the web app.
+- Script commands still work without a browser.
 
 - The browser opens a page for each sidebar item.
 - Chats accept compatible app builds. The app still checks plugin settings.

@@ -8,9 +8,9 @@ The CLI and browser share the daemon for each home.
 ## Current implementation
 
 RustyTavern uses a virtual workspace with six crates. Each crate owns one layer and its README.
-Modules separate related implementation areas within each crate. The CLI supplies the interactive terminal and script commands.
+Modules separate related implementation areas within each crate. The web app provides the chat interface. The CLI runs commands and scripts.
 The product library assembles the runtime, the essential plugins, installed plugins, and extensions. The runtime uses the session, prompt, and storage interfaces.
-A plugin changes agent behavior or adds content to the agent context. An extension changes only the application appearance.
+A plugin changes agent behavior or adds content to the agent context. An extension can change the appearance of an embedded application.
 
 | Directory | Package | Responsibility |
 | --- | --- | --- |
@@ -19,7 +19,7 @@ A plugin changes agent behavior or adds content to the agent context. An extensi
 | [`runtime`](../crates/runtime/README.md) | `rustytavern-runtime` | Rig provider and source adapters, plugin contracts, the external process host, prompt phases, and the Rig agent runtime. |
 | [`tavern`](../crates/tavern/README.md) | `rustytavern` | Product assembly, the essential plugins, installed plugins, extensions, configuration, and public library exports. |
 | [`server`](../crates/server/README.md) | `rustytavern-server` | The local HTTP API, shared commands, event streams and browser access. |
-| [`cli`](../crates/cli/README.md) | `rustytavern-cli` | The interactive terminal and script interface. |
+| [`cli`](../crates/cli/README.md) | `rustytavern-cli` | The CLI and daemon binaries. |
 
 The server imports the product library. The runtime has no product library dependency.
 The [workspace guide](architecture.md#workspace-boundaries) records dependency direction and feature choices.
@@ -87,7 +87,7 @@ The host must save operation inputs and results before it exposes durable events
 
 The session crate owns pure records, prompt compilation, and storage. The runtime depends on the session crate.
 The product library depends on the runtime. The runtime has no product library dependency.
-The CLI imports the shared protocol and uses library types for display. The library has no terminal dependency.
+The CLI imports the shared protocol. The web app uses TypeScript types from the same protocol.
 The model and source adapters keep separate modules and network policies. The product library keeps plugin installation and extensions above the runtime plugin contracts.
 
 | Package | Direct workspace dependencies |
@@ -118,9 +118,7 @@ The project reuses libraries for general infrastructure. The project keeps its r
 | Errors | `thiserror` | The public error excludes private causes and credentials. |
 | Async work and cancellation | `tokio`, `tokio-util` | The runtime owns leases, cleanup, and durable completion. |
 | CLI | `clap` | The CLI maps flags to HTTP commands. |
-| Terminal rendering | `ratatui`, `crossterm`, `syntect` | The CLI owns event handling, restoration, the inline area, scrollback history, and code colors. |
-| Text editing | `ratatui-textarea` | The CLI owns form validation, slash routing, and input bounds. |
-| Markdown | `pulldown-cmark`, `unicode-width` | The CLI converts messages into styled and wrapped transcript lines. |
+| Web app | `react`, `react-markdown` | The web app renders the transcript and handles user input. |
 | Versions | `semver` | The plugin registry checks declared dependencies. |
 | Binary metadata | `base64`, `crc32fast` | The card importer applies envelope precedence and byte limits. |
 | CHARX archives | `zip` | The card importer checks metadata, paths, CRC values, and expansion limits. |
@@ -143,7 +141,7 @@ The product must retain estimated-count labels for other models.
 ## Architecture figures
 
 The [daemon diagram](web.md#components) shows the current clients and process boundaries.
-The product map, runtime diagram and generation workflow below describe the earlier terminal release.
+The product map, runtime diagram and generation workflow below show the earlier design before the daemon.
 In the current release, the server calls the library for both clients.
 
 ### Build

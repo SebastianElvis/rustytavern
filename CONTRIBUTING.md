@@ -19,16 +19,16 @@ Thank you for your help. This guide explains how to set up the project, change i
    cd rustytavern
    ```
 
-3. Build the workspace:
+3. Install Node.js 24 or later and npm. Build the CLI, daemon and web app.
 
    ```sh
-   cargo build --locked --workspace
+   ./scripts/build-local.sh
    ```
 
-4. Start the terminal app with a separate home directory:
+4. Open the web app with a separate home directory.
 
    ```sh
-   cargo run --locked -p rustytavern-cli -- --home ./home
+   ./target/debug/rtcli --home ./data
    ```
 
    Git ignores `/data/` and `/target/`. Do not commit your home directory.
@@ -66,7 +66,7 @@ rustytavern-core  <-  rustytavern-session  <-  rustytavern-runtime  <-  rustytav
 ```
 
 - Change the crate that owns the behavior.
-- Keep terminal code in `rustytavern-cli`. The library has no terminal dependency.
+- Keep the user interface in `web/`. Keep CLI commands in `rustytavern-cli`.
 - Keep the public data formats and the database schema stable. A format change needs a new schema version in `docs/schemas/`.
 - Read the [architecture guide](docs/architecture.md#workspace-boundaries) for the full rules.
 - Read the [developer guide](docs/developer.md#implementation-procedure) before you write a plugin.
@@ -94,13 +94,13 @@ rustytavern-core  <-  rustytavern-session  <-  rustytavern-runtime  <-  rustytav
 Use [Conventional Commits](https://www.conventionalcommits.org/) for each commit message:
 
 ```text
-feat(terminal): edit a settings field in $EDITOR
+feat(web): add a model picker
 fix(agent): stop the tool loop after a cancellation
 docs(readme): add the install steps
 ```
 
 Common types are `feat`, `fix`, `docs`, `refactor`, `test`, `ci`, and `chore`.
-Common scopes are `agent`, `chat`, `terminal`, `prompt`, `memory`, `cli`, `core`, and `session`.
+Common scopes are `agent`, `chat`, `web`, `prompt`, `memory`, `cli`, `core`, and `session`.
 
 ## Open a pull request
 

@@ -7,12 +7,13 @@ Run these commands from the repository root.
 
 ```sh
 ./scripts/build-local.sh
-./target/debug/rtcli web
+./target/debug/rtcli
 ```
 
 Run `npm --prefix web run dev` to rebuild files when you edit them.
 Refresh the browser after a build. The daemon serves the static files and HTTP API on the same port.
 
+The browser saves text size and message spacing locally under **App settings → Appearance**.
 Each sidebar item opens a page. The browser keeps the chat draft when you switch pages.
 **App settings** shows defaults. **Chat settings** shows the settings for the open chat.
 **Models** lists chat, image and video models. Select a model to change its default.

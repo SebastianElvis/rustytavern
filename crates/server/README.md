@@ -18,7 +18,7 @@ The `rustytavernd` binary calls `serve`. Both clients use the [same HTTP API](..
 - The `media_model` field in `POST /api/v1/settings` sets one default media profile. The server checks the settings tag before it saves the change.
 - The browser receives the character book ID and the entry count for each worldbook.
 
-The server imports the product library. The server has no terminal dependency.
+The server imports the product library. The CLI uses local controls to open the web app, review changes, approve changes and stop the daemon.
 The [daemon tests](../cli/tests/daemon.rs) exercise both binaries.
 
 ```sh

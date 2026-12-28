@@ -1,10 +1,9 @@
 mod batch;
-mod terminal;
-use batch::read_bytes;
-use rustytavern_server::protocol::*;
 mod client;
+
 use clap::Parser;
 use rustytavern::{Error, Result};
+use rustytavern_server::protocol::*;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
@@ -12,7 +11,7 @@ use std::path::PathBuf;
 #[command(
     name = "rustytavern-cli",
     version,
-    about = "RustyTavern runs persistent character conversations."
+    about = "RustyTavern runs persistent character conversations. The CLI opens the web app by default."
 )]
 struct Cli {
     /// The home directory holds config.toml and rustytavern.db. The default is ~/.rustytavern.
@@ -27,12 +26,7 @@ struct Cli {
 #[tokio::main]
 async fn main() {
     let cli = Cli::parse();
-    let result = if cli.command.is_some() {
-        batch::run(cli).await
-    } else {
-        terminal::run(cli.home).await
-    };
-    if let Err(error) = result {
+    if let Err(error) = batch::run(cli).await {
         eprintln!(
             "{}",
             serde_json::to_string(&error).unwrap_or_else(|_| "The operation failed.".into())

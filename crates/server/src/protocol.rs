@@ -475,10 +475,9 @@ pub enum ConfigCommand {
         path: PathBuf,
     },
 }
-/// An extension changes only the application appearance.
+/// The command lists appearance settings for embedded applications.
 #[derive(Subcommand, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
-/// The `[extensions.NAME]` tables of config.toml define the extensions.
 pub enum ExtensionCommand {
     List,
 }
