@@ -21,12 +21,12 @@ A new chat needs no dashboard or permanent settings column.
 
 | Location | Behavior |
 | --- | --- |
-| Left column | **New chat** starts a conversation. **Characters** manages cards. **Models** selects the default provider and model. **Library** holds personas and worldbooks. Search filters recent chats. Each chat menu offers rename, export and delete. |
-| Header | The title identifies the chat. The second line names the character and persona. The model opens its selector. **Chat settings** opens one panel. The menu offers prompt inspection, replay and export. |
-| Transcript | The transcript shows user messages on the left and character replies on the right. Both use Markdown. The latest reply shows its alternative number and **Regenerate**. The arrows select saved alternatives. The last arrow stops at the last reply. The arrows never start another request. |
+| Left column | **New chat** starts a conversation. **Characters** manages cards. **Models** manages providers and default chat, image and video models. **Library** holds personas and worldbooks. Search filters recent chats. Each chat menu offers rename, export and delete. |
+| Header | The title identifies the chat. The second line names the character and persona. The model opens its selector. **Chat settings** opens a page for the current chat. The menu offers prompt inspection, replay and export. |
+| Transcript | The transcript shows user messages on the right and character replies on the left. Both use Markdown. The latest reply shows its alternative number and **Regenerate**. The arrows select saved alternatives. The last arrow stops at the last reply. The arrows never start another request. |
 | Message menu | The user can copy, edit, hide, show, rewind, regenerate, or fork. An edit preserves the original. A fork opens a new chat. Rewind explains which messages leave the active branch. |
 | Composer | **Tools** opens the current tool list. The empty composer shows **Continue** after a greeting or reply. Text changes the button to **Send**. The button shows **Stop** during generation. The slash menu includes **Continue**, **Write as me**, memory and prompt inspection. The chat menu also exposes these actions. |
-| Media | **Media** opens image and video controls. The message shows the job status, elapsed time and **Cancel**. A progress bar shows the percentage if the provider sends one. Otherwise, the bar shows activity. |
+| Media | **Image** and **Video** open separate forms above the composer toolbar. The paperclip attaches an image. The app keeps the chat draft. **Generate prompt** fills the editable scene description. **Reference image** selects a portrait, an upload or a previous image. The video form uses **Motion and camera**. **Regenerate** adds another result to the same message. The message shows the job status, elapsed time and **Cancel**. A progress bar shows the percentage if the provider sends one. Otherwise, the bar shows activity. |
 | Activity | The summary counts steps. The expanded view counts updates. Each reasoning block or tool call forms one step. Only a pending decision expands automatically. A user who scrolls up keeps the same reading position. **Latest reply** returns to the end. |
 
 **Write as me** puts text in the composer for review. It never sends the text.
@@ -74,12 +74,14 @@ Use **Apply defaults** if the saved chat requires a new configuration revision.
 
 **App settings** at the foot of the left column manages app configuration.
 **Chat settings** in the header manages one chat.
-Search filters the settings groups. The prompt editor also accepts configuration keys.
-The app shows validation errors in the panel.
+Each settings group has an icon and a summary. Select a group to open its form.
+Search filters the app settings. The prompt editor also accepts configuration keys.
+The app shows validation errors beside the form.
 
 | Group | App settings | Chat settings |
 | --- | --- | --- |
 | Providers and models | Profiles, endpoint, key replacement, discovery, capabilities, routing, sampling, reasoning, cache, system message handling and token limits | Provider, model and limits for the next reply |
+| Media | Default image and video profiles, providers and model IDs | Image and video profiles for this chat |
 | Prompt | History, context, output, lore and example budgets, instructions, roles, note and depth, prefill, ordered blocks and SillyTavern preset import | Current values, preview of omissions and explicit adoption of defaults |
 | Memory | Update interval | Coverage, branch summary, shared facts, manual update and cancel |
 | Identity and worldbooks | The library holds reusable records. | Character, persona, ordered worldbooks and compatibility warnings |
@@ -95,7 +97,8 @@ The export dialog explains that the session export omits memory and session sett
 ## Layout and appearance
 
 - The transcript and composer share a maximum width of 780 px.
-- A 405 px panel replaces the navigation column when the window cannot fit both.
+- Sidebar pages replace the chat view. They keep the current draft.
+- A 405 px panel shows chat actions and composer tools. It replaces the navigation column when the window cannot fit both.
 - At 960 px or less, a menu holds the navigation. At 800 px or less, settings use the full window.
 - The transcript uses Georgia at 19 px by default. Controls use the system font at 15–16 px.
 - Enter sends a message. Shift+Enter adds a line. Text composition suspends the Enter shortcut.

@@ -218,6 +218,44 @@ async fn changed_and_missing_plugins_block_generation_until_explicit_adoption() 
 }
 
 #[tokio::test]
+async fn tavern_accepts_a_rebuild_but_keeps_plugin_settings_pinned() -> Result<()> {
+    let store = Arc::new(SqliteStore::memory()?);
+    let registry = rustytavern::app::default_registry(store.clone()).await?;
+    let mut product = registry.lock().await.freeze()?.snapshot();
+    product["preset"] = json!("tavern");
+    let runtime = Runtime::new(store.clone())
+        .with_plugins(registry)
+        .with_product_composition(product);
+    let chat = runtime
+        .create_session(&target(store.as_ref()), None, ProviderConfig::default())
+        .await?;
+    let mut record = chat.configuration()?;
+    let old = json!(rustytavern::digest(b"previous build"));
+    let lock = &mut record.composition;
+    lock["native"]["artifact_hash"] = old.clone();
+    lock["identity"] = json!(rustytavern::digest(b"previous composition"));
+    lock["service_identity"] = json!(rustytavern::digest(b"previous services"));
+    for plugin in lock["plugins"].as_array_mut().unwrap() {
+        plugin["manifest"]["artifact_hash"] = old.clone();
+    }
+    for entry in lock["contributions"].as_array_mut().unwrap() {
+        entry["provenance"]["artifact_hash"] = old.clone();
+    }
+    let saved = store.configure_session(&chat.id, chat.version, record)?;
+    runtime.inspect(&chat.id, "Hello.").await?;
+    assert_eq!(store.session(&chat.id)?.composition, saved.composition);
+
+    let mut changed = saved.configuration()?;
+    changed.composition["plugins"][0]["manifest"]["configuration_hash"] = json!("changed");
+    store.configure_session(&chat.id, saved.version, changed)?;
+    assert_eq!(
+        runtime.inspect(&chat.id, "Hello.").await.unwrap_err().code,
+        "pinned_composition_unavailable"
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn product_composition_changes_require_adoption() {
     let store = Arc::new(SqliteStore::memory().unwrap());
     let registry = Arc::new(tokio::sync::Mutex::new(PluginRegistry::default()));

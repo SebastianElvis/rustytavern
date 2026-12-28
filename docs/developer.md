@@ -43,7 +43,9 @@ The registry releases owned resources during rollback and removal.
 
 A composition lease freezes services and contributions for an operation. The registry rejects changes with `plugin_change_deferred` while a lease exists.
 The registry does not queue these changes. The caller can retry after the operation releases its lease.
-Existing sessions require an explicit configuration revision before they use a changed composition.
+The `tavern` preset accepts a rebuilt host for new generations and prompt inspection.
+Only the host artifact hash, its copies in built-in manifests and contribution provenance, and the derived identities can differ.
+Other composition changes require an explicit configuration revision.
 
 ### Native interface
 

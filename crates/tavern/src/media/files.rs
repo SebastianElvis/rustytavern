@@ -105,7 +105,18 @@ impl Application {
         if bytes.len() > self.media_config()?.limit(Image) {
             return Err(invalid("The reference image exceeds the byte limit."));
         }
-        let (mime, _, _) = image_info(&bytes)?;
+        let (mime, image) = decode_image(&bytes)?;
+        if source == "portrait" {
+            // PNG cards can store the complete character document in metadata.
+            let mut clean = Cursor::new(Vec::new());
+            image
+                .write_to(&mut clean, image::ImageFormat::Png)
+                .map_err(|_| invalid("The app could not encode the portrait."))?;
+            if clean.get_ref().len() > self.media_config()?.limit(Image) {
+                return Err(invalid("The portrait exceeds the byte limit."));
+            }
+            return Ok(Some(("image/png".into(), clean.into_inner())));
+        }
         Ok(Some((mime, bytes)))
     }
 
@@ -134,7 +145,10 @@ impl Application {
                 has_audio: false,
             };
             match kind {
-                Image => (asset.mime, asset.width, asset.height) = image_info(&bytes)?,
+                Image => {
+                    let (mime, image) = decode_image(&bytes)?;
+                    (asset.mime, asset.width, asset.height) = (mime, image.width(), image.height());
+                }
                 Video => video_info(file.path(), &bytes, duration, &mut asset)?,
             }
             file.as_file().sync_all()?;
@@ -145,7 +159,7 @@ impl Application {
         .map_err(|_| invalid("The media reader failed."))?
     }
 }
-fn image_info(bytes: &[u8]) -> Result<(String, u32, u32)> {
+fn decode_image(bytes: &[u8]) -> Result<(String, image::DynamicImage)> {
     let bad = || invalid("The file is not a supported image.");
     let format = image::guess_format(bytes).map_err(|_| bad())?;
     use image::ImageFormat::*;
@@ -159,7 +173,7 @@ fn image_info(bytes: &[u8]) -> Result<(String, u32, u32)> {
     limits.max_alloc = Some(256 << 20);
     reader.limits(limits);
     let image = reader.decode().map_err(|_| bad())?;
-    Ok((format.to_mime_type().into(), image.width(), image.height()))
+    Ok((format.to_mime_type().into(), image))
 }
 
 fn video_info(path: &Path, bytes: &[u8], max: u32, asset: &mut Asset) -> Result<()> {

@@ -10,6 +10,7 @@ export type Card = {
   first_mes: string
   alternates?: string[]
   format: string
+  portrait?: boolean
   diagnostics: Data[]
 }
 export type Item = { id: string; name: string; description?: string }

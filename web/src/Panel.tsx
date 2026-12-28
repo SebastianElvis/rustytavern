@@ -8,8 +8,47 @@ import {
   Server,
   Plus,
   Download,
+  Upload,
   ArrowUp,
   Settings2,
+  BookUser,
+  BookMarked,
+  Bot,
+  Brain,
+  CircleHelp,
+  Cpu,
+  FileSearch,
+  History,
+  Image,
+  Video,
+  MessageSquare,
+  Palette,
+  Plug,
+  Puzzle,
+  RotateCcw,
+  ShieldCheck,
+  Sparkles,
+  SlidersHorizontal,
+  UserRound,
+  UserRoundPlus,
+  Wrench,
+  Folder,
+  Library,
+  ScrollText,
+  Cable,
+  Search,
+  Settings,
+  Type,
+  MoveVertical,
+  KeyRound,
+  Link,
+  TextCursorInput,
+  Gauge,
+  ListOrdered,
+  Code,
+  Timer,
+  Tag,
+  type LucideIcon,
 } from "lucide-react"
 import {
   call,
@@ -33,7 +72,7 @@ type Props = {
   page?: Page
   draft: string
   open: (title: string, data?: Data) => void
-  close: (all?: boolean) => void
+  close: (all?: boolean, provider?: string) => void
   refresh: (id?: string) => Promise<void>
   command: (cmd: Command, extra?: Partial<Request>, signal?: AbortSignal) => Promise<Data>
   act: (fn: () => Promise<unknown>) => Promise<void>
@@ -43,7 +82,95 @@ type Props = {
   flash: (title: string) => void
   busy: boolean
   alert: ReactNode
+  navigation?: ReactNode
+  covered: boolean
   back: boolean
+}
+const symbols: Record<string, LucideIcon> = {
+  "Models and providers": Cpu,
+  Models: Cpu,
+  Profile: Tag,
+  "Profile name": Tag,
+  Provider: Server,
+  "API or platform": Server,
+  "Reference image": Image,
+  "Reference model": Cpu,
+  "Scene description": Image,
+  "Image prompt": Image,
+  "Motion and camera": Video,
+  Endpoint: Link,
+  "Endpoint (optional)": Link,
+  "API key": KeyRound,
+  "Model ID": Cpu,
+  "Provider name": Tag,
+  "You play": UserRound,
+  Character: BookUser,
+  "History limit": History,
+  "Memory interval": Timer,
+  "Context limit": Gauge,
+  "Output limit": Gauge,
+  "Transcript size": Type,
+  "Message spacing": MoveVertical,
+  Instructions: ScrollText,
+  "Prompt budgets": Gauge,
+  "Blocks and roles": ListOrdered,
+  "SillyTavern preset": Download,
+  "Summary of this branch": ScrollText,
+  "Shared facts · One per line": Brain,
+  "Main instruction": TextCursorInput,
+  "Post history instruction": TextCursorInput,
+  "Author’s note": BookOpen,
+  Prefill: TextCursorInput,
+  "Terminal extensions": Code,
+  "Maximum tool rounds": Gauge,
+  "Retries for a short reply": RotateCcw,
+  "Reply token budget": Gauge,
+  "Ask before these tools · One per line": ShieldCheck,
+  "Plugin setting": Settings,
+  "Value in TOML": Code,
+  "Chat model": MessageSquare,
+  Model: MessageSquare,
+  "Image model": Image,
+  "Video model": Video,
+  "Prompt and memory": ScrollText,
+  Appearance: Palette,
+  "Manage tools": Wrench,
+  Tools: Wrench,
+  "Tool approval": ShieldCheck,
+  "Agent defaults": ShieldCheck,
+  "Manage skill folders": Folder,
+  "Add MCP server": Server,
+  Plugins: Puzzle,
+  Plugin: Puzzle,
+  "Install plugin": Plus,
+  Configuration: Settings2,
+  Help: CircleHelp,
+  Identity: BookUser,
+  Worldbooks: BookMarked,
+  "Chat history": History,
+  Memory: Brain,
+  Overrides: SlidersHorizontal,
+  "Inspect prompt": FileSearch,
+  "Apply defaults": RotateCcw,
+  Export: Download,
+  "Inspect chat revisions": History,
+  "Connect provider": Plug,
+  Providers: Cable,
+  "Provider options": Server,
+  "Adapter capabilities": Bot,
+  "Create persona": UserRoundPlus,
+  Persona: UserRound,
+  "Worldbook library": Library,
+  "Edit character": BookUser,
+  "Illustrate this message": Image,
+  "Safe settings": ShieldCheck,
+  "Inspect preset": FileSearch,
+  "Resolve services": Cable,
+  "Inspect extensions": Puzzle,
+}
+function symbol(label: string) {
+  const Icon = symbols[label]
+  return Icon && <Icon aria-hidden />
 }
 const example = {
   spec: "chara_card_v3",
@@ -102,6 +229,7 @@ function ModelInput({
   return (
     <div className="model-picker">
       <label>
+        {symbol(label)}
         {label}
         <input
           ref={input}
@@ -162,6 +290,30 @@ function ModelInput({
   )
 }
 
+const openUncensored = "https://api.openuncensored.com/v1"
+const providerTypes: Record<string, string> = {
+  openai: "OpenAI",
+  anthropic: "Anthropic-compatible (Messages)",
+  gemini: "Gemini",
+  openrouter: "OpenRouter",
+  openuncensored: "OpenUncensored",
+  custom: "OpenAI-compatible (Chat Completions)",
+}
+const mediaTypes = ["openai", "gemini", "openrouter", "openuncensored"]
+function providerType(connection: Data) {
+  return connection.kind === "custom" && connection.endpoint === openUncensored
+    ? "openuncensored"
+    : connection.kind
+}
+
+function referenceHint(operations?: string[]) {
+  if (!operations?.length) return ""
+  if (!operations.includes("edit"))
+    return "This model accepts text only. Select an editing model to use a reference image."
+  if (!operations.includes("generate")) return "This model needs a reference image."
+  return "This model accepts text or a reference image."
+}
+
 export function Panel(p: Props) {
   const {
     home: h,
@@ -212,20 +364,121 @@ export function Panel(p: Props) {
       ? undefined
       : session
   const model =
-    form.model ?? (title === "Model" && provider === c?.provider ? c?.model : profile.model) ?? ""
+    form.model ??
+    (title === "Model" && provider === c?.provider
+      ? c?.model
+      : provider === h.config.chat_model?.provider
+        ? h.config.chat_model?.model
+        : "") ??
+    ""
+  const media = h.config.media
+  const profiles = media?.profiles ?? {}
+  const mediaKey = (kind: string) => "default_" + kind + "_profile"
+  function mediaLabel(kind: string, chat = false) {
+    if (chat && !more) return busy ? "Loading…" : "Check settings"
+    const key = mediaKey(kind)
+    const override = chat && more?.settings?.media?.[key]
+    const profile = profiles[override || media?.[key]]
+    return profile
+      ? (chat && !override ? "App default · " : "") + (profile.model || profile.workflow)
+      : "Choose a model"
+  }
+  const output = data.chatMedia
+    ? ""
+    : title === "Image model"
+      ? "image"
+      : title === "Video model"
+        ? "video"
+        : ""
+  const connections = media?.providers ?? {}
+  const sources = output
+    ? [
+        ...Object.keys(connections)
+          .filter((id) => {
+            const type = connections[id].kind
+            return output === "image" || mediaTypes.includes(type) || ["fal", "comfyui"].includes(type)
+          })
+          .map((id) => "media:" + id),
+        ...names
+          .filter(
+            (name) =>
+              mediaTypes.includes(providerType(providers[name])) &&
+              !Object.values<Data>(connections).some((v) => v.provider_ref === name),
+          )
+          .map((id) => "chat:" + id),
+      ]
+    : []
+  const preferred = profiles[media?.[mediaKey(output)]]?.provider
+  const source =
+    output &&
+    (form.source ??
+      (data.provider ? "chat:" + data.provider : preferred ? "media:" + preferred : sources[0]))
+  const sourceId = source?.slice(source.indexOf(":") + 1)
+  const shared = source?.startsWith("chat:")
+  const mediaType = shared ? providerType(providers[sourceId]) : connections[sourceId]?.kind
+  const connection = shared ? { provider_ref: sourceId } : { provider: sourceId }
+  const canLoad = mediaTypes.includes(mediaType)
+  const connect = button(
+    "Connect provider",
+    () => open("Connect provider", { output: output || "chat" }),
+    "outline",
+    <Plus />,
+  )
+  const generation = title === "Image" || title === "Video"
+  const modality = title.toLowerCase()
+  const defaultProfile = more?.settings?.media?.[mediaKey(modality)] ?? media?.[mediaKey(modality)]
+  const profileId =
+    form.generationProfile ??
+    defaultProfile ??
+    (generation ? Object.keys(profiles).find((id) => profiles[id].modality === modality) : undefined)
+  const selectedProfile = profiles[profileId]
+  const adapter = connections[selectedProfile?.provider]?.kind
+  const referenceInput = useRef<HTMLInputElement>(null)
+  const [thumbnail, setThumbnail] = useState("")
+  useEffect(() => {
+    if (!generation || !file) return
+    const url = URL.createObjectURL(file)
+    setThumbnail(url)
+    return () => URL.revokeObjectURL(url)
+  }, [generation, file])
+  const checkReferences =
+    adapter === "openrouter" || (adapter === "openuncensored" && modality === "image")
+  const [capabilities, setCapabilities] = useState<Data>()
+  useEffect(() => {
+    if (!generation || !checkReferences || !more) return
+    setCapabilities(undefined)
+    const controller = new AbortController()
+    call(
+      "settings",
+      { tag: h.tag, media_catalog: { kind: modality, provider: selectedProfile.provider } },
+      controller.signal,
+    )
+      .then((r) => {
+        if (!controller.signal.aborted) setCapabilities(r)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setCapabilities({ data: [] })
+      })
+    return () => controller.abort()
+  }, [generation, checkReferences, modality, selectedProfile?.provider, more])
   const message: Message = data.message
   const at = message?.id
   const set = (k: string, v: unknown) => {
+    if (generation) {
+      if (["style", "context"].includes(k) && form.reviewed !== undefined)
+        setForm((prev) => ({ ...prev, reviewed: undefined }))
+      setResult(undefined)
+      if (k === "generationProfile") setForm((prev) => ({ ...prev, editor: undefined }))
+    }
     if (
       ["Connect provider", "Provider options"].includes(title) &&
       ["kind", "endpoint", "api_key", "name"].includes(k)
     ) {
       setMore(undefined)
-      if (k === "endpoint" && !form.manual) setForm((prev) => ({ ...prev, model: undefined }))
     }
     setForm((prev) => ({ ...prev, [k]: v }))
   }
-  const matches = (text: string) => text.toLowerCase().includes(filter.toLowerCase())
+  const matches = (text: string) => text.toLowerCase().includes(filter.trim().toLowerCase())
   const search = (
     <input
       type="search"
@@ -253,7 +506,7 @@ export function Panel(p: Props) {
       })
     if (title === "Memory")
       act(async () => setMore(await command({ op: "memory", command: { op: "show", session } })))
-    if (title === "Overrides")
+    if (title === "Overrides" || title === "Chat settings" || data.chatMedia || generation)
       act(async () =>
         setMore(
           await command({
@@ -267,7 +520,7 @@ export function Panel(p: Props) {
   function button(label: string, fn: () => Promise<unknown> | void, style = "line", icon?: ReactNode) {
     return (
       <button key={label} className={style} disabled={busy} onClick={() => act(async () => fn())}>
-        {icon}
+        {icon ?? (style === "line" && symbol(label))}
         {label}
         {style === "line" && <ChevronRight />}
       </button>
@@ -275,8 +528,13 @@ export function Panel(p: Props) {
   }
   function nav(label: string, info?: string, to = label, values: Data = {}, icon?: ReactNode) {
     return (
-      <button key={values.character ?? label} className="line" onClick={() => open(to, values)}>
-        {icon}
+      <button
+        disabled={busy}
+        key={values.character ?? label}
+        className="line"
+        onClick={() => open(to, values)}
+      >
+        {icon ?? symbol(to)}
         <span>
           {label}
           {info && <small>{info}</small>}
@@ -285,13 +543,35 @@ export function Panel(p: Props) {
       </button>
     )
   }
-  function menu(items: string[]) {
-    return items.filter(matches).map((label) => nav(label))
+  function group(heading: string, rows: [string, string, string?, Data?][]) {
+    const visible = rows.filter(([label, info]) => matches(heading + " " + label + " " + info))
+    if (!visible.length) return null
+    return (
+      <section className="setting-group">
+        <h3>{heading}</h3>
+        {visible.map(([label, info, to = label, values]) => (
+          <button
+            key={label}
+            disabled={busy}
+            className="line"
+            aria-label={label}
+            aria-description={info}
+            onClick={() => open(to, values)}
+          >
+            {symbol(label)}
+            <span>{label}</span>
+            <small>{info}</small>
+            <ChevronRight />
+          </button>
+        ))}
+      </section>
+    )
   }
   function field(k: string, label: string, initial: unknown = "", type = "text", list?: string) {
     const value = form[k] ?? initial ?? ""
     return (
       <label key={k}>
+        {symbol(label)}
         {label}
         {type === "area" ? (
           <textarea rows={4} value={String(value)} onChange={(e) => set(k, e.target.value)} />
@@ -328,24 +608,29 @@ export function Panel(p: Props) {
   ) {
     return (
       <label>
+        {symbol(label)}
         {label}
         <select
           value={value}
           onChange={(e) => {
             const v = e.target.value
             set(k, v)
-            if (k === "kind") {
-              set("model", undefined)
+            if (k === "generationProfile") set("source", undefined)
+            if (output && (k === "profile" || k === "source")) {
+              if (k === "source") {
+                set("profile", undefined)
+                setMore(undefined)
+              }
+              set("name", undefined)
               set("manual", false)
-              set("endpoint", "")
-              set("api_key", "")
+              set("model", undefined)
             }
             if (k === "character") {
               set("greeting", "0")
               set("reduced", false)
             }
             if (k === "provider") {
-              set("model", providers[v].model)
+              set("model", "")
               set("catalog", undefined)
               set("manual", false)
               setMore(undefined)
@@ -367,9 +652,32 @@ export function Panel(p: Props) {
     (profile.kind === "custom"
       ? profile.endpoint?.replace(/\/(chat\/completions|chat)\/?$/, "").replace(/\/$/, "") + "/models"
       : "")
-  const providerField = pick("provider", "Provider", names, provider)
+  const providerField = (
+    <div className="row provider-picker">
+      {output
+        ? pick("source", "Provider", sources, source, (v) => {
+            const id = v.slice(v.indexOf(":") + 1)
+            const entry = v.startsWith("media:") ? connections[id] : providers[id]
+            const type = providerType(entry)
+            const name = entry.provider_ref ?? id
+            const label = providerTypes[type] ?? type
+            return name.toLowerCase() === label.toLowerCase() ? label : name + " · " + label
+          })
+        : pick("provider", "Provider", names, provider)}
+      {connect}
+    </div>
+  )
   async function discover(signal: AbortSignal) {
     try {
+      if (output) {
+        const catalog = await call(
+          "settings",
+          { tag: h.tag, media_catalog: { kind: output, ...connection } },
+          signal,
+        )
+        if (!signal.aborted) setMore({ models: catalog.data })
+        return
+      }
       const list = await command(
         {
           op: "model",
@@ -396,54 +704,67 @@ export function Panel(p: Props) {
     }
   }
   useEffect(() => {
-    if (!provider || !["Model", "Models", "Apply defaults", "New chat"].includes(title)) return
+    if (
+      output
+        ? !canLoad
+        : !provider || !["Model", "Chat model", "Apply defaults", "New chat"].includes(title)
+    )
+      return
     const controller = new AbortController()
     abort.current = controller
     discover(controller.signal)
-    return () => controller.abort()
-  }, [provider, title])
-  function modelPicker(label: string, current: string, ids?: string[]) {
-    const options = [...new Set([current, ...(ids ?? [])].filter(Boolean))]
+    return () => abort.current?.abort()
+  }, [provider, title, source])
+  function modelPicker(current: string) {
+    const ids = more?.models?.map((m: Data) => m.id)
+    const options = [...new Set<string>([current, ...(ids ?? [])].filter(Boolean))]
+    const manual = output && !canLoad
     return (
       <>
-        {!more && label === "Model" && <small role="status">The app is loading models…</small>}
         {more?.error && (
           <div role="status">
             <FailureMessage error={more.error} />
-            <small>You can still enter a model ID.</small>
           </div>
         )}
-        {ids && (
-          <small role="status">
-            {label === "Default model" && "The connection works. "}
-            {ids.length
-              ? `${ids.length} advertised ${ids.length === 1 ? "model" : "models"}`
-              : "The provider lists no models. Enter a model ID."}
-          </small>
-        )}
-        {form.manual ? (
-          field("model", label, current)
-        ) : options.length ? (
+        {manual || form.manual || (more && !ids?.length) ? (
+          field("model", "Model ID", current)
+        ) : (
           <ModelInput
-            label={label}
+            label="Model"
             current={current}
             options={options}
             choose={(id) => set("model", id)}
           />
-        ) : (
-          !ids && <p>Test the connection to load models.</p>
         )}
-        {toggle("manual", "Enter a model ID manually")}
+        {!manual && (
+          <div className="row">
+            <small role="status">
+              {!more
+                ? "Loading models…"
+                : ids?.length
+                  ? ids.length + (ids.length === 1 ? " advertised model" : " advertised models")
+                  : "You can enter a model ID."}
+            </small>
+            {button(
+              "Load models",
+              async () => {
+                abort.current?.abort()
+                abort.current = new AbortController()
+                setMore(undefined)
+                await discover(abort.current.signal)
+              },
+              "outline",
+              <Search />,
+            )}
+          </div>
+        )}
+        {!manual && !!ids?.length && toggle("manual", "Enter a model ID manually")}
       </>
     )
   }
   const modelField = () => (
     <>
-      {modelPicker(
-        "Model",
-        model,
-        more?.models?.map((m: Data) => m.id),
-      )}
+      {modelPicker(model)}
       {title !== "New chat" && (
         <>
           {more?.models?.some((m: Data) => m.id === model) && (
@@ -459,22 +780,14 @@ export function Panel(p: Props) {
             {field("output", "Output type")}
             {field("parameter", "Parameter")}
           </details>
-          {button(
-            "Discover models",
-            async () => {
-              abort.current?.abort()
-              abort.current = new AbortController()
-              await discover(abort.current.signal)
-            },
-            "outline",
-          )}
         </>
       )}
     </>
   )
   async function done(text = "The app saved your changes.", id?: string) {
     await refresh(id)
-    close(true)
+    const modelDefault = !data.chatMedia && ["Chat model", "Image model", "Video model"].includes(title)
+    close(!(modelDefault && p.back))
     flash(text)
   }
   async function save(values: Data) {
@@ -530,6 +843,7 @@ export function Panel(p: Props) {
   const startNext = async (character: string) => {
     await refresh()
     if (!names.length) open("Connect provider")
+    else if (!h.config.chat_model) open("Chat model", { character, setup: true })
     else if (!h.personas.length) open("Create persona", { character })
     else open("New chat", { character })
   }
@@ -559,26 +873,51 @@ export function Panel(p: Props) {
       case "App settings":
         return (
           <>
-            <p>These settings apply to the app. New chats use the defaults.</p>
-            {search}
-            {menu([
-              "Providers",
-              "Prompt and memory",
-              "Agent defaults",
-              "Manage tools",
-              "Plugins",
-              "Appearance",
-              "Configuration",
-              "Help",
+            <label className="settings-search">
+              <Search aria-hidden />
+              {search}
+            </label>
+            {group("Preferences", [
+              [
+                "Models and providers",
+                [
+                  model || "Chat",
+                  media?.default_image_profile ? mediaLabel("image") : "Image",
+                  media?.default_video_profile ? mediaLabel("video") : "Video",
+                ].join(" · "),
+                "Models",
+              ],
+              ["Prompt and memory", h.config.prompt.context_limit.toLocaleString() + " context tokens"],
+              [
+                "Appearance",
+                (localStorage.getItem("size") ?? 19) +
+                  " px text · " +
+                  (localStorage.getItem("space") ?? 36) +
+                  " px spacing",
+              ],
             ])}
+            {group("Tools and extensions", [
+              ["Manage tools", "Approvals, skills and MCP servers"],
+              [
+                "Plugins",
+                h.installed.length
+                  ? h.installed.filter((x) => x.enabled).length + " of " + h.installed.length + " active"
+                  : "Install a plugin",
+              ],
+            ])}
+            {group("Support", [
+              ["Configuration", "Settings, presets and services"],
+              ["Help", "Shortcuts and local data"],
+            ])}
+            <p className="no-settings">No settings match your search.</p>
           </>
         )
       case "Help":
         return (
           <>
             <p>
-              Enter sends a message. Shift+Enter adds a line. Type / to find an action. Escape closes
-              this panel.
+              Enter sends a message. Shift+Enter adds a line. Type / to find an action. Escape closes the
+              current view.
             </p>
             <p>
               The daemon saves chats and settings on this computer. The selected provider receives your
@@ -615,57 +954,58 @@ export function Panel(p: Props) {
             <p>
               {chatName} · Revision {c?.revision ?? "—"}
             </p>
-            {nav("Model", c?.model)}
-            {menu([
-              "Identity",
-              "Worldbooks",
-              "Memory",
-              "Tools",
-              "Overrides",
-              "Inspect prompt",
-              "Apply defaults",
-              "Export",
+            {group("Models", [
+              ["Chat model", c?.model ?? "", "Model"],
+              ["Image model", mediaLabel("image", true), "Image model", { chatMedia: true }],
+              ["Video model", mediaLabel("video", true), "Video model", { chatMedia: true }],
             ])}
-            {inspectBtn("Inspect chat revisions", {
-              op: "session",
-              command: { op: "show", session },
-            })}
+            {group("Conversation", [
+              [
+                "Identity",
+                [chatCard?.name, h.personas.find((v) => v.id === persona)?.name]
+                  .filter(Boolean)
+                  .join(" · "),
+              ],
+              ["Worldbooks", (c?.worldbook_ids.length ?? 0) + " selected"],
+              ["Memory", "Summary and shared facts"],
+              ["Tools", "Approvals, skills and overrides"],
+            ])}
+            {group("Advanced", [
+              ["Inspect prompt", "Preview or replay a request"],
+              ["Apply defaults", "Review the app defaults"],
+              ["Chat history", "Revisions and export"],
+            ])}
+          </>
+        )
+      case "Chat history":
+        return (
+          <>
+            {nav("Export")}
+            {inspectBtn("Inspect chat revisions", { op: "session", command: { op: "show", session } })}
           </>
         )
       case "Connect provider":
       case "Provider options": {
         const old = providers[data.provider] ?? {}
-        const root = "https://api.openuncensored.com/v1"
-        const previous = old.kind === "custom" && old.endpoint === root ? "openuncensored" : old.kind
-        const kind = form.kind ?? previous ?? "openai"
-        const models: Record<string, string> = {
-          openai: "gpt-4.1-mini",
-          anthropic: "claude-sonnet-4-5",
-          gemini: "gemini-2.5-flash",
-          openrouter: "openai/gpt-4.1-mini",
-          openuncensored: "",
-          custom: "",
-        }
-        let defaultName = kind
-        for (let n = 2; names.includes(defaultName); n++) defaultName = kind + "-" + n
+        const kind = form.kind ?? providerType(old) ?? "openai"
+        const mediaOnly = data.output && data.output !== "chat"
+        const base = kind === "custom" ? "openai-compatible" : kind
+        let defaultName = base
+        for (let n = 2; names.includes(defaultName); n++) defaultName = base + "-" + n
         const name = (form.name ?? data.provider ?? defaultName) as string
-        const endpoint = kind === "openuncensored" ? root : (form.endpoint ?? old.endpoint ?? "").trim()
-        const suggested = previous === kind ? old.model : models[kind]
-        const ids: string[] | undefined = more?.models
-        const selectedModel = form.model ?? suggested
+        const endpoint =
+          kind === "openuncensored" ? openUncensored : (form.endpoint ?? old.endpoint ?? "").trim()
         async function submit(test: boolean) {
-          if (!name.trim()) throw Error("Enter a profile name.")
+          if (!name.trim()) throw Error("Enter a provider name.")
           if (name !== data.provider && names.includes(name))
-            throw Error("This profile already exists. Choose another name or edit the profile.")
-          if (kind === "custom" && !endpoint) throw Error("Enter an endpoint for the local model.")
-          if (!test && !selectedModel.trim()) throw Error("Enter a model ID or test the connection.")
+            throw Error("This provider name is in use.")
+          if (kind === "custom" && !endpoint) throw Error("Enter the Chat Completions API base URL.")
           return command({
             op: "config",
             command: {
               op: "provider",
               test,
               name,
-              model: selectedModel.trim(),
               kind,
               endpoint: endpoint || null,
               api_key: form.api_key || null,
@@ -673,25 +1013,54 @@ export function Panel(p: Props) {
               output_limit: Number(form.output_limit ?? old.output_limit ?? 8192),
               parameters: form.parameters ?? json(old.parameters),
               routing:
-                form.routing === undefined
-                  ? old.routing
-                    ? json(old.routing)
-                    : null
-                  : form.routing || null,
-              merge_system_messages: form.merge ?? old.merge_system_messages,
+                kind === "openrouter"
+                  ? (form.routing ?? (old.routing ? json(old.routing) : "")) || null
+                  : null,
+              merge_system_messages:
+                ["openrouter", "custom", "openuncensored"].includes(kind) &&
+                (form.merge ?? old.merge_system_messages),
             },
           })
         }
         return (
           <>
-            {pick("kind", "Provider type", Object.keys(models), kind, (id) =>
-              id === "openuncensored" ? "OpenUncensored" : id,
-            )}
-            {field("name", "Profile name", name)}
+            <label>
+              <Server aria-hidden />
+              API or platform
+              <select
+                value={kind}
+                onChange={(e) => {
+                  set("kind", e.target.value)
+                  set("endpoint", "")
+                  set("api_key", "")
+                }}
+              >
+                {!mediaOnly && (
+                  <optgroup label="Compatible APIs">
+                    <option value="custom">{providerTypes.custom}</option>
+                    <option value="anthropic">{providerTypes.anthropic}</option>
+                  </optgroup>
+                )}
+                <optgroup label="Platforms">
+                  {mediaTypes.map((id) => (
+                    <option key={id} value={id}>
+                      {id === "openai" ? "OpenAI (Responses)" : providerTypes[id]}
+                    </option>
+                  ))}
+                </optgroup>
+              </select>
+            </label>
+            {field("name", "Provider name", name)}
             {kind === "openuncensored" ? (
-              <small>{root}</small>
+              <small>{openUncensored}</small>
             ) : (
               field("endpoint", kind === "custom" ? "Endpoint" : "Endpoint (optional)", old.endpoint)
+            )}
+            {kind === "custom" && <small>The app adds /chat/completions to the API base URL.</small>}
+            {kind === "anthropic" && (
+              <small>
+                The app uses https://api.anthropic.com unless you enter another API base URL.
+              </small>
             )}
             {field(
               "api_key",
@@ -703,47 +1072,35 @@ export function Panel(p: Props) {
               "Test connection",
               async () => {
                 setMore(undefined)
-                const list = await submit(true)
-                if (kind === "gemini")
-                  list.models = list.models.map((id: string) => id.replace(/^models\//, ""))
-                setMore(list)
-                if (!list.models.length) set("manual", true)
-                if (
-                  list.models.length &&
-                  !form.manual &&
-                  (!old.model || kind !== previous || endpoint !== (old.endpoint ?? "")) &&
-                  !list.models.includes(selectedModel)
-                )
-                  set("model", list.models[0])
+                setMore(await submit(true))
               },
               "outline",
             )}
-            {modelPicker("Default model", selectedModel, ids)}
+            {more && <small role="status">The connection works.</small>}
             <details>
               <summary>Limits and generation options</summary>
               {field("context_limit", "Context limit", old.context_limit ?? 131072, "number")}
               {field("output_limit", "Output limit", old.output_limit ?? 8192, "number")}
               {field("parameters", "Sampling, reasoning and cache (JSON)", json(old.parameters), "area")}
-              {field(
-                "routing",
-                "OpenRouter routing (JSON)",
-                old.routing ? json(old.routing) : "",
-                "area",
-              )}
-              {toggle("merge", "Merge system messages", old.merge_system_messages)}
+              {kind === "openrouter" &&
+                field(
+                  "routing",
+                  "OpenRouter routing (JSON)",
+                  old.routing ? json(old.routing) : "",
+                  "area",
+                )}
+              {["openrouter", "custom", "openuncensored"].includes(kind) &&
+                toggle("merge", "Merge system messages", old.merge_system_messages)}
             </details>
             {button(
               "Save provider",
               async () => {
                 await submit(false)
                 await refresh()
-                if (!h.cards.length) open("Characters")
-                else if (!h.personas.length) open("Create persona")
-                else if (!c && !h.sessions.length) open("New chat")
-                else {
-                  close(true)
-                  flash("The app saved the provider.")
-                }
+                if (data.output) close(false, name)
+                else if (!p.back && !data.provider) open("Chat model", { provider: name, setup: true })
+                else close()
+                flash("The app saved the provider.")
               },
               "primary",
             )}
@@ -754,10 +1111,18 @@ export function Panel(p: Props) {
         return (
           <>
             {nav("Connect provider", undefined, "Connect provider", {}, <Plus />)}
-            {names.map((n) => nav(n, providers[n].model, "Provider options", { provider: n }))}
+            {names.map((n) => {
+              const kind = providerType(providers[n])
+              return nav(
+                n,
+                providerTypes[kind] +
+                  (mediaTypes.includes(kind) ? " · Chat, image and video" : " · Chat"),
+                "Provider options",
+                { provider: n },
+              )
+            })}
             {names.length > 0 && (
               <>
-                {nav("Default model", h.config.default_provider, "Models")}
                 {inspectBtn("Adapter capabilities", {
                   op: "config",
                   command: { op: "capabilities" },
@@ -767,10 +1132,24 @@ export function Panel(p: Props) {
           </>
         )
       case "Models":
+        return (
+          <>
+            {group("Default models", [
+              ["Chat model", model || (names.length ? "Choose a model" : "Connect a provider")],
+              ["Image model", mediaLabel("image")],
+              ["Video model", mediaLabel("video")],
+            ])}
+            {group("Connections", [
+              ...(names.length ? [["Providers", names.join(", ")] as [string, string]] : []),
+              ["Connect provider", "Add a provider or test a connection"],
+            ])}
+          </>
+        )
+      case "Chat model":
       case "Model":
       case "Apply defaults": {
-        if (!names.length) return nav("Connect provider")
-        const global = title === "Models"
+        if (!names.length) return connect
+        const global = title === "Chat model"
         return (
           <>
             <p>{global ? "New chats use these defaults." : "This change affects only the open chat."}</p>
@@ -802,16 +1181,21 @@ export function Panel(p: Props) {
             {button(
               global ? "Save defaults" : "Apply to this chat",
               async () => {
+                if (!model.trim()) throw Error("Choose a model.")
                 if (global) {
-                  await command({
-                    op: "model",
-                    command: { op: "select", provider, model },
-                  })
-                  const fresh = await call<Home>("bootstrap")
-                  await call("settings", {
-                    tag: fresh.tag,
-                    default_provider: provider,
-                  })
+                  await call("settings", { tag: h.tag, chat_model: { provider, model } })
+                  if (data.setup || (!p.back && !h.sessions.length)) {
+                    await refresh()
+                    open(
+                      !h.cards.length
+                        ? "Characters"
+                        : !h.personas.length
+                          ? "Create persona"
+                          : "New chat",
+                      { character: data.character },
+                    )
+                    return
+                  }
                 } else
                   await command({
                     op: "session",
@@ -820,12 +1204,6 @@ export function Panel(p: Props) {
                 await done()
               },
               "primary",
-            )}
-            {global && (
-              <>
-                {nav("Providers", names.join(", "))}
-                {nav("Connect provider", undefined, "Connect provider", {}, <Plus />)}
-              </>
             )}
           </>
         )
@@ -1151,7 +1529,7 @@ export function Panel(p: Props) {
             )}
             {title === "New chat" && (
               <>
-                {providerField}
+                {pick("provider", "Provider", names, provider)}
                 {modelField()}
                 <div className="row">
                   <h3>
@@ -1197,6 +1575,7 @@ export function Panel(p: Props) {
             {button(
               title === "New chat" ? "Start chat" : "Apply to this chat",
               async () => {
+                if (title === "New chat" && !model.trim()) throw Error("Choose a model.")
                 const fields = {
                   character: card.id,
                   persona,
@@ -1320,115 +1699,359 @@ export function Panel(p: Props) {
               )}
           </>
         )
-      case "Media": {
-        const media = h.config.media
-        if (!media) {
-          const router = names.find((n) => providers[n].kind === "openrouter")
-          return router ? (
+      case "Image model":
+      case "Video model": {
+        const kind = title === "Image model" ? "image" : "video"
+        const key = mediaKey(kind)
+        const choices = Object.keys(profiles).filter((id) => profiles[id].modality === kind)
+        const describe = (id: string) =>
+          id + " · " + (profiles[id]?.model || profiles[id]?.workflow || "Unavailable")
+        if (data.chatMedia) {
+          if (!more) return <p>The app is loading the chat settings.</p>
+          const current = more.settings.media?.[key]
+          const selected = form.profile ?? current ?? ""
+          const path = "media." + key
+          return (
             <>
-              <p>
-                Images and videos are optional. Each request can incur a charge.
-                Automatic generation stays off.
-              </p>
-              {pick("only", "Output", ["", "image", "video"], form.only ?? "", (s) =>
-                s === "image" ? "Images only" : s === "video" ? "Videos only" : "Images and videos",
+              {choices.length > 0 && (
+                <>
+                  {pick("profile", title, ["", ...choices], selected, (id) =>
+                    id
+                      ? describe(id)
+                      : media?.[key]
+                        ? "App default · " + describe(media[key])
+                        : "No app default",
+                  )}
+                  {button(
+                    "Apply to this chat",
+                    () =>
+                      change({
+                        op: "session",
+                        command: selected
+                          ? { op: "set", session, key: path, value: JSON.stringify(selected) }
+                          : { op: "unset", session, key: path },
+                      }),
+                    "primary",
+                  )}
+                </>
               )}
-              {button(
-                "Set up OpenRouter",
-                () => change({
-                  op: "media",
-                  command: { op: "setup", provider: router, only: form.only || undefined },
-                }),
-                "primary",
+              {!choices.length && (
+                <p>
+                  Add a profile in Models to use {kind === "image" ? "an image" : "a video"} model in
+                  this chat.
+                </p>
               )}
+              {nav("Manage " + kind + " models", "App settings", "Models")}
             </>
-          ) : (
-            <p>Connect OpenRouter or add media profiles to config.toml.</p>
           )
         }
-        const outputs = ["image", "video"].filter((kind) =>
-          Object.values<Data>(media.profiles).some((p) => p.modality === kind),
+        if (!source) return connect
+        const available = choices.filter((id) => !shared && profiles[id].provider === sourceId)
+        const selected = form.profile ?? (available.includes(media?.[key]) ? media[key] : available[0])
+        const existing = profiles[selected]
+        let suggested = kind
+        for (let n = 2; profiles[suggested]; n++) suggested = kind + "-" + n
+        const id = existing ? selected : (form.name ?? suggested).trim()
+        const value = form.model ?? existing?.model ?? ""
+        return (
+          <>
+            <p>Chats use this {kind} model unless you choose another profile in Chat settings.</p>
+            {providerField}
+            {available.length > 0 &&
+              pick(
+                "profile",
+                "Profile",
+                mediaType === "comfyui" ? available : [...available, ""],
+                selected,
+                (id) => (id ? describe(id) : "Add a profile"),
+              )}
+            {existing?.workflow ? <p>Workflow · {existing.workflow}</p> : modelPicker(value)}
+            {mediaType === "openuncensored" && kind === "image" && (
+              <small>{referenceHint(more?.models?.find((m: Data) => m.id === value)?.operations)}</small>
+            )}
+            {mediaType === "openuncensored" && kind === "video" && (
+              <small>OpenUncensored needs a reference image for each video.</small>
+            )}
+            {!existing && field("name", "Profile name", suggested)}
+            {existing && <small>Model changes affect every chat that uses this profile.</small>}
+            {button(
+              "Save defaults",
+              async () => {
+                if (!id) throw Error("Enter a profile name.")
+                if (!existing && Object.hasOwn(profiles, id)) throw Error("This profile name is in use.")
+                if (!value.trim() && !existing?.workflow) throw Error("Choose a model.")
+                await save({
+                  media_model: {
+                    kind,
+                    profile: id,
+                    model: value.trim(),
+                    ...(existing ? {} : connection),
+                  },
+                })
+              },
+              "primary",
+            )}
+          </>
         )
-        if (!outputs.length) return <p>Add a media profile to config.toml to enable generation.</p>
-        const kind = form.kind ?? outputs[0]
-        const profiles = Object.keys(media.profiles).filter(
-          (n) => media.profiles[n].modality === kind,
-        )
-        const sources = new Map([
-          ["", "Character default"],
-          ["portrait", "Character portrait"],
-        ])
+      }
+      case "Image":
+      case "Video": {
+        const kind = modality
+        const choices = Object.keys(profiles).filter((n) => profiles[n].modality === kind)
+        if (!choices.length)
+          return nav("Set up " + kind + " model", "Choose a provider and model", title + " model")
+        if (!more) return <small role="status">Loading chat settings…</small>
+        const describe = form.context !== false
+        const video = kind === "video"
+        const label = video ? "Motion and camera" : "Scene description"
+        const checking = checkReferences && !capabilities
+        const model = capabilities?.data.find((m: Data) => m.id === selectedProfile?.model)
+        const operations = adapter === "openuncensored" && !video ? model?.operations : undefined
+        const refs = adapter === "openrouter" ? model?.supported_parameters?.input_references : undefined
+        const textOnly = operations?.length && !operations.includes("edit")
+        const editors: string[] = textOnly
+          ? capabilities?.data.filter((m: Data) => m.operations?.includes("edit")).map((m: Data) => m.id)
+          : []
+        const paired = selectedProfile?.model?.replace(/-uncensored$/, "-edit")
+        const needsImage = video
+          ? adapter === "openuncensored" || model?.required_input_modalities?.includes("image")
+          : refs?.min > 0 || (operations?.length && !operations.includes("generate"))
+        const supportsReference =
+          adapter === "openrouter" && model
+            ? video
+              ? model.supported_frame_images?.includes("first_frame")
+              : refs?.max > 0
+            : !["xai", "venice", "minimax"].includes(adapter) && (!textOnly || editors.length > 0)
+        const sources = new Map<string, string>()
+        if (needsImage) sources.set("", "Choose a reference…")
+        else {
+          if (!textOnly && describe) sources.set("", "Character default")
+          sources.set("none", "No reference")
+        }
+        if (chatCard?.portrait) sources.set("portrait", "Character portrait")
+        if (file) sources.set("upload", file.name)
+        let index = 0
         for (const m of p.page?.messages ?? []) {
           for (const j of m.media ?? []) {
             if (j.asset && j.modality === "image") {
               const model = j.model?.split("/").pop() || "Upload"
-              sources.set(j.id, `Image ${sources.size - 1} · ${model}`)
+              sources.set(j.id, `Image ${++index} · ${model}`)
             }
           }
         }
-        const profile = form[kind] || undefined
+        const source = !supportsReference
+          ? "none"
+          : (form.source ??
+            (chatCard?.portrait &&
+            (describe || needsImage) &&
+            (needsImage || mediaTypes.includes(adapter))
+              ? "portrait"
+              : sources.keys().next().value))
+        const missing = needsImage && !source
+        const editor =
+          source && source !== "none" && editors.length
+            ? (form.editor ?? (editors.includes(paired) ? paired : editors[0]))
+            : undefined
+        const reviewed = describe && form.reviewed !== undefined
         const cmd = {
           op: "generate" as const,
           session,
           kind,
-          profile,
+          profile: profileId,
+          describe,
+          reviewed_prompt: reviewed ? form.reviewed : undefined,
           message: at,
           prompt: form.prompt || undefined,
           negative: form.negative || undefined,
           style: form.style || undefined,
-          source: form.source || undefined,
+          no_context: form.context === false,
+          source: source === "none" ? "" : source || undefined,
+          reference_model: editor,
           seed: form.seed ? Number(form.seed) : undefined,
         }
         return (
           <>
-            {pick("kind", "Output", outputs, kind, (s) =>
-              s === "image" ? "Image" : "Video",
-            )}
-            {pick(kind, "Profile", ["", ...profiles], profile ?? "", (s) =>
-              s ? s + " · " + media.profiles[s].model : "Session default",
-            )}
-            {field("prompt", "What should the scene show?", "", "area")}
-            <small>
-              The request takes priority. The provider receives the current scene, recent messages
-              and memory.
-              {media.prompt_craft?.enabled && " The chat model rewrites the prompt after review."}
-            </small>
-            {pick(
-              "source",
-              "Reference image",
-              [...sources.keys()],
-              form.source ?? "",
-              (s) => sources.get(s) ?? s,
-            )}
-            {Object.keys(media.styles).length > 0 &&
-              pick(
-                "style",
-                "Style",
-                ["", ...Object.keys(media.styles)],
-                form.style ?? "",
-                (s) => s || "Default",
+            <div className="paired media-pickers">
+              {pick(
+                "generationProfile",
+                "Profile",
+                choices,
+                profileId,
+                (s) =>
+                  (profiles[s].model || profiles[s].workflow) +
+                  " · " +
+                  s +
+                  (s === defaultProfile ? " (default)" : ""),
               )}
-            {field("negative", "Avoid")}
-            {field("seed", "Seed", "", "number")}
-            {button("Review prompt", async () => {
-              const job = await command({ op: "media", command: { ...cmd, preview: true } })
-              setResult([
-                job.model,
-                job.source && "Reference · " + (sources.get(job.source) ?? job.source),
-                job.prompt,
-                job.negative_prompt && "Avoid " + job.negative_prompt,
-              ].filter(Boolean).join("\n\n"))
-            })}
-            {button(
-              "Generate " + kind,
-              async () => {
-                await command({ op: "media", command: cmd })
-                await done("The media job is in the queue.")
-              },
-              "primary",
+              {checking ? (
+                <small role="status">Checking reference support…</small>
+              ) : !supportsReference ? (
+                <small>{referenceHint(operations) || "This model accepts text only."}</small>
+              ) : (
+                <div className="reference">
+                  <div className="row">
+                    <label htmlFor="reference-image">{symbol("Reference image")}Reference image</label>
+                    <button
+                      type="button"
+                      className="draft"
+                      aria-label="Upload reference"
+                      onClick={() => referenceInput.current?.click()}
+                    >
+                      <Upload />
+                      Upload
+                    </button>
+                    <input
+                      hidden
+                      ref={referenceInput}
+                      type="file"
+                      accept="image/png,image/webp,image/jpeg,image/gif"
+                      aria-label="Reference file"
+                      onChange={(event) => {
+                        const next = event.target.files?.[0]
+                        if (!next) return
+                        setFile(next)
+                        set("imported", undefined)
+                        set("source", "upload")
+                        event.target.value = ""
+                      }}
+                    />
+                  </div>
+                  <div className="row">
+                    {source === "portrait" && chatCard && (
+                      <Portrait name={chatCard.name} card={chatCard} />
+                    )}
+                    {source === "upload" && thumbnail && (
+                      <img className="portrait" alt="Uploaded reference" src={thumbnail} />
+                    )}
+                    <select
+                      id="reference-image"
+                      value={source ?? ""}
+                      onChange={(e) => set("source", e.target.value)}
+                    >
+                      {[...sources].map(([key, title]) => (
+                        <option key={key} value={key} disabled={needsImage && !key}>
+                          {title}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
+              {editor && pick("editor", "Reference model", editors, editor)}
+            </div>
+            {source === "upload" && (
+              <small>The app adds this image to the chat when you generate.</small>
             )}
+            {describe ? (
+              <div className="scene">
+                <div className="row" inert={checking || missing}>
+                  <label htmlFor="scene-prompt">
+                    {symbol(label)}
+                    {label}
+                  </label>
+                  {reviewed
+                    ? button("Edit scene", () => set("reviewed", undefined), "draft", <RotateCcw />)
+                    : button(
+                        "Generate prompt",
+                        async () => {
+                          const job = await command({ op: "media", command: { ...cmd, preview: true } })
+                          set("reviewed", job.prompt)
+                        },
+                        "draft",
+                        <Sparkles />,
+                      )}
+                </div>
+                <textarea
+                  id="scene-prompt"
+                  rows={4}
+                  disabled={busy}
+                  placeholder={
+                    video
+                      ? "Describe the motion or use the current scene."
+                      : "Describe a change or use the current scene."
+                  }
+                  value={reviewed ? form.reviewed : (form.prompt ?? "")}
+                  onChange={(e) => set(reviewed ? "reviewed" : "prompt", e.target.value)}
+                />
+              </div>
+            ) : (
+              field("prompt", label, "", "area")
+            )}
+            {missing && <small>Select a reference image or upload one to continue.</small>}
+            <details>
+              <summary>Generation options</summary>
+              {toggle("context", "Include chat context", true)}
+              {form.context === false && (
+                <small>The app omits chat history, memory and character defaults.</small>
+              )}
+              {Object.keys(media.styles).length > 0 &&
+                pick(
+                  "style",
+                  "Style",
+                  ["", ...Object.keys(media.styles)],
+                  form.style ?? "",
+                  (s) => s || "Default",
+                )}
+              {field("negative", "Avoid")}
+              {field("seed", "Seed", "", "number")}
+              {nav("Manage " + kind + " models", undefined, title + " model")}
+            </details>
+            <div className="row media-actions" inert={checking || missing}>
+              {describe ? (
+                <small>
+                  {reviewed
+                    ? "The " + kind + " model uses your edits."
+                    : "One chat request uses recent messages and memory."}
+                </small>
+              ) : (
+                button(
+                  "Review prompt",
+                  async () => {
+                    const job = await command({ op: "media", command: { ...cmd, preview: true } })
+                    setResult(
+                      [
+                        job.model,
+                        job.source && "Reference · " + (sources.get(job.source) ?? job.source),
+                        job.prompt,
+                        job.negative_prompt && "Avoid " + job.negative_prompt,
+                      ]
+                        .filter(Boolean)
+                        .join("\n\n"),
+                    )
+                  },
+                  "outline",
+                  <FileSearch />,
+                )
+              )}
+              {button(
+                "Generate " + kind,
+                async () => {
+                  if (source === "upload") {
+                    const reference =
+                      form.imported ??
+                      (
+                        await command(
+                          { op: "media", command: { op: "import", session, message: at } },
+                          { upload: await upload(selected()) },
+                        )
+                      ).id
+                    set("imported", reference)
+                    cmd.source = reference
+                  }
+                  await command({ op: "media", command: cmd })
+                  await done("The media job is in the queue.")
+                },
+                "primary",
+              )}
+            </div>
+          </>
+        )
+      }
+      case "Attach image":
+        return (
+          <>
             <label>
-              Attach an image
+              Choose an image
               <input
                 type="file"
                 accept="image/png,image/webp,image/jpeg,image/gif"
@@ -1436,7 +2059,7 @@ export function Panel(p: Props) {
               />
             </label>
             {file &&
-              button("Attach image", async () => {
+              button("Add to chat", async () => {
                 await command(
                   { op: "media", command: { op: "import", session, message: at } },
                   { upload: await upload(file) },
@@ -1445,11 +2068,11 @@ export function Panel(p: Props) {
               })}
           </>
         )
-      }
       case "Message":
         return (
           <>
-            {nav("Illustrate this message", undefined, "Media", { message })}
+            {nav("Illustrate this message", undefined, "Image", { message }, <Image />)}
+            {nav("Animate this message", undefined, "Video", { message }, <Video />)}
             {field("text", "Message", message.text, "area")}
             {button(
               "Save as an alternative",
@@ -1665,34 +2288,45 @@ export function Panel(p: Props) {
           "Note depth",
         ]
         const textKeys = ["main_instruction", "post_history_instruction", "note", "prefill"]
-        const roles = ["note_role", "post_history_role"]
+        const limits = fields.map(
+          (k, i) =>
+            matches(k + " " + labels[i]) &&
+            field(k, labels[i], prompt[k] ?? (i === 1 ? 20 : i === 7 ? "" : 0), "number"),
+        )
+        const instructions = textKeys.map((k, i) => {
+          const label = ["Main instruction", "Post history instruction", "Author’s note", "Prefill"][i]
+          return matches(k + " " + label) && field(k, label, prompt[k], "area")
+        })
         return (
           <>
             {search}
-            {fields.map(
-              (k, i) =>
-                matches(k + " " + labels[i]) &&
-                field(k, labels[i], prompt[k] ?? (i === 1 ? 20 : i === 7 ? "" : 0), "number"),
+            <div className="paired">{limits.slice(0, 4)}</div>
+            {instructions.some(Boolean) && (
+              <details open={!!filter}>
+                <summary>{symbol("Instructions")}Instructions</summary>
+                {instructions}
+              </details>
             )}
-            {textKeys.map(
-              (k, i) =>
-                matches(k.replaceAll("_", " ")) &&
-                field(
-                  k,
-                  ["Main instruction", "Post history instruction", "Author’s note", "Prefill"][i],
-                  prompt[k],
-                  "area",
-                ),
+            {limits.slice(4).some(Boolean) && (
+              <details open={!!filter}>
+                <summary>{symbol("Prompt budgets")}Prompt budgets</summary>
+                <div className="paired">{limits.slice(4)}</div>
+              </details>
             )}
-            {roles.map((k) =>
-              pick(
-                k,
-                k.replaceAll("_", " "),
-                ["system", "user", "assistant"],
-                form[k] ?? prompt[k] ?? "system",
-              ),
-            )}
-            {field("blocks", "Ordered prompt blocks (JSON)", pretty(prompt.blocks ?? []), "area")}
+            <details open={!!filter}>
+              <summary>{symbol("Blocks and roles")}Blocks and roles</summary>
+              {["note_role", "post_history_role"].map((k) => (
+                <div key={k}>
+                  {pick(
+                    k,
+                    k === "note_role" ? "Note role" : "Post history role",
+                    ["system", "user", "assistant"],
+                    form[k] ?? prompt[k] ?? "system",
+                  )}
+                </div>
+              ))}
+              {field("blocks", "Ordered prompt blocks (JSON)", pretty(prompt.blocks ?? []), "area")}
+            </details>
             {button(
               "Save defaults",
               async () => {
@@ -1706,14 +2340,16 @@ export function Panel(p: Props) {
               },
               "primary",
             )}
-            <h3>SillyTavern preset</h3>
-            {fileInput(".json")}
-            {button("Import preset", async () => {
-              const f = selected()
-              if (!confirm("Replace the prompt defaults with " + f.name + "?")) return
-              await command({ op: "config", command: { op: "preset" } }, { upload: await upload(f) })
-              await done()
-            })}
+            <details>
+              <summary>{symbol("SillyTavern preset")}SillyTavern preset</summary>
+              {fileInput(".json")}
+              {button("Import preset", async () => {
+                const f = selected()
+                if (!confirm("Replace the prompt defaults with " + f.name + "?")) return
+                await command({ op: "config", command: { op: "preset" } }, { upload: await upload(f) })
+                await done()
+              })}
+            </details>
           </>
         )
       }
@@ -1769,6 +2405,7 @@ export function Panel(p: Props) {
               )}
             {!more.servers.length && <small>You have no MCP servers.</small>}
             {manage && nav("Add MCP server")}
+            {!manage && session && nav("Overrides", "Plugin settings for this chat")}
             <h3>Web access</h3>
             <p>The web_fetch tool reads public HTTPS pages. Native search depends on the provider.</p>
             {!manage &&
@@ -2041,14 +2678,42 @@ export function Panel(p: Props) {
       case "Appearance":
         return (
           <>
-            {field("size", "Transcript size", localStorage.getItem("size") ?? 19, "number")}
-            {field("space", "Message spacing", localStorage.getItem("space") ?? 36, "number")}
-            {field("theme", "Terminal extensions (JSON)", json(h.config.extensions), "area")}
+            <div className="paired">
+              {field("size", "Transcript size", localStorage.getItem("size") ?? 19, "number")}
+              {field("space", "Message spacing", localStorage.getItem("space") ?? 36, "number")}
+            </div>
+            <div
+              className="sample"
+              style={{
+                fontSize: Math.min(
+                  32,
+                  Math.max(16, Number(form.size ?? localStorage.getItem("size") ?? 19)),
+                ),
+                gap: Math.min(
+                  88,
+                  Math.max(14, Number(form.space ?? localStorage.getItem("space") ?? 36)),
+                ),
+              }}
+            >
+              <span>Who lights the lamp?</span>
+              <span>Mira looks up at the tower.</span>
+            </div>
+            <details>
+              <summary>{symbol("Terminal extensions")}Terminal extensions</summary>
+              {field("theme", "Terminal extensions (JSON)", json(h.config.extensions), "area")}
+            </details>
             {button(
               "Save appearance",
               async () => {
-                const theme = JSON.parse(form.theme ?? json(h.config.extensions))
-                await save({ extensions: theme })
+                if (form.size !== undefined && !(form.size >= 16 && form.size <= 32))
+                  throw Error("Choose a text size from 16 to 32.")
+                if (form.space !== undefined && !(form.space >= 14 && form.space <= 88))
+                  throw Error("Choose a spacing from 14 to 88.")
+                if (form.theme !== undefined) await save({ extensions: JSON.parse(form.theme) })
+                else {
+                  close(true)
+                  flash("The browser saved your appearance.")
+                }
                 for (const k of ["size", "space"]) {
                   if (form[k]) {
                     localStorage.setItem(k, form[k])
@@ -2084,21 +2749,36 @@ export function Panel(p: Props) {
     }
   }
   return (
-    <aside className="panel" aria-label={title} tabIndex={-1} ref={root}>
+    <aside
+      className="panel"
+      aria-label={title}
+      role={p.navigation ? "main" : undefined}
+      inert={p.covered}
+      tabIndex={-1}
+      ref={root}
+    >
       <header>
+        {p.navigation}
         {p.back && (
           <button className="icon" aria-label="Back" onClick={() => close()}>
             <ChevronLeft />
           </button>
         )}
         <h2>{title}</h2>
-        <button className="icon" aria-label="Close panel" onClick={() => close(true)}>
+        <button
+          className="icon"
+          aria-label={p.navigation ? "Return to chat" : "Close panel"}
+          onClick={() => close(true)}
+        >
           <X />
         </button>
       </header>
       <div
         className="panel-body"
-        inert={busy && ["Connect provider", "Provider options", "Edit character"].includes(title)}
+        inert={
+          busy &&
+          (generation || ["Connect provider", "Provider options", "Edit character"].includes(title))
+        }
       >
         {content()}
         {result !== undefined && (

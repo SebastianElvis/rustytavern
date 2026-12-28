@@ -24,6 +24,9 @@ pub const CHARACTER: &str = "rustytavern.media.character";
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct MediaInput {
+    pub no_context: bool,
+    pub describe: bool,
+    pub reference_model: Option<String>,
     pub message: Option<String>,
     pub prompt: Option<String>,
     pub profile: Option<String>,
@@ -58,6 +61,9 @@ impl Application {
         kind: MediaKind,
         input: MediaInput,
     ) -> Result<MediaJob> {
+        if input.describe && input.no_context {
+            return Err(invalid("Scene descriptions require chat context."));
+        }
         let target = self.store.session(session)?;
         let mut history = memory::visible(self.store.as_ref(), &target)?;
         if let Some(id) = input.message {
@@ -76,11 +82,15 @@ impl Application {
         let m = config
             .media
             .ok_or_else(|| invalid("Configure a media profile first."))?;
-        let character: Character = serde_json::from_value(
-            self.store
-                .state_read(CHARACTER, &target.character_id)?
-                .unwrap_or(json!({})),
-        )?;
+        let character: Character = if input.no_context {
+            Character::default()
+        } else {
+            serde_json::from_value(
+                self.store
+                    .state_read(CHARACTER, &target.character_id)?
+                    .unwrap_or(json!({})),
+            )?
+        };
         let style = input
             .style
             .or(character.default_style)
@@ -99,7 +109,6 @@ impl Application {
         if request.len() > 8192 {
             return Err(invalid("The request exceeds 8192 bytes."));
         }
-        let scene = self.scene(&target, &history, kind, &request)?;
         let profile = input
             .profile
             .or_else(|| m.default_profile(kind).map(str::to_owned))
@@ -109,7 +118,48 @@ impl Application {
             .get(&profile)
             .filter(|p| p.modality == kind)
             .ok_or_else(|| invalid("The profile does not support this output type."))?;
-        let provider = self.media_provider(p)?;
+        let provider = self.media_provider(&m, &p.provider)?;
+        let negative = join(&[
+            &s.negative_prompt,
+            &character.negative_prompt,
+            input.negative.as_deref().unwrap_or_default(),
+        ]);
+        let (mut scene, required) = if input.no_context {
+            if request.trim().is_empty() {
+                return Err(invalid("Describe the scene or include chat context."));
+            }
+            (request.trim().to_owned(), request.trim().len())
+        } else {
+            self.scene(&target, &history, kind, &request)?
+        };
+        if !input.describe
+            && kind == Image
+            && matches!(provider.kind.as_str(), "openrouter" | "openuncensored")
+        {
+            let reserved = [
+                &s.positive_prefix,
+                &character.appearance_prompt,
+                &s.positive_suffix,
+            ]
+            .into_iter()
+            .map(|v| v.trim())
+            .filter(|v| !v.is_empty())
+            .map(|v| v.chars().count() + 2)
+            .sum::<usize>()
+                + if negative.is_empty() {
+                    0
+                } else {
+                    negative.chars().count() + 8
+                };
+            if let Some((end, _)) = scene.char_indices().nth(1500usize.saturating_sub(reserved)) {
+                if end < required && provider.kind == "openuncensored" {
+                    return Err(invalid(
+                        "Shorten the image request, style or negative prompt to fit 1500 characters.",
+                    ));
+                }
+                scene.truncate(end.max(required));
+            }
+        }
         let now = now_ms();
         let job = MediaJob {
             id: new_id("media"),
@@ -118,10 +168,15 @@ impl Application {
             character_id: target.character_id,
             created_at_ms: now,
             modality: kind,
-            origin: "generated".into(),
+            origin: if input.no_context {
+                "prompt"
+            } else {
+                "generated"
+            }
+            .into(),
             profile,
             provider_kind: provider.kind.clone(),
-            model: p.model.clone(),
+            model: input.reference_model.unwrap_or_else(|| p.model.clone()),
             style,
             prompt: join(&[
                 &s.positive_prefix,
@@ -129,15 +184,14 @@ impl Application {
                 &scene,
                 &s.positive_suffix,
             ]),
-            negative_prompt: join(&[
-                &s.negative_prompt,
-                &character.negative_prompt,
-                input.negative.as_deref().unwrap_or_default(),
-            ]),
+            negative_prompt: negative,
             seed: input.seed.or(p.seed).or_else(|| {
                 matches!(provider.kind.as_str(), "novelai" | "comfyui").then_some(now as u32 as u64)
             }),
-            source: input.source.or(character.reference_asset_uri),
+            source: input
+                .source
+                .or(character.reference_asset_uri)
+                .filter(|s| !s.is_empty()),
             workflow_hash: self.workflow(p)?.map(|w| digest(&w)),
             settings_hash: provider.hash(p)?,
             ..Default::default()
@@ -155,7 +209,7 @@ impl Application {
         history: &[crate::session::Message],
         kind: MediaKind,
         request: &str,
-    ) -> Result<String> {
+    ) -> Result<(String, usize)> {
         let store = self.store.as_ref();
         let card = store.card(&session.character_id)?;
         let persona = store.persona(&session.persona_id)?;
@@ -186,6 +240,7 @@ impl Application {
                 request.trim()
             ));
         }
+        let required = lines.iter().map(String::len).sum::<usize>() + lines.len() - 1;
         lines.push(format!(
             "Current scene — {} — {}",
             speaker(&latest.role),
@@ -201,8 +256,11 @@ impl Application {
         }
         let description =
             crate::prompt::expand(card.text("description"), card.name(), &persona.name, None);
+        let scenario =
+            crate::prompt::expand(card.text("scenario"), card.name(), &persona.name, None);
         for (name, text) in [
             (card.name(), description.as_str()),
+            ("Scenario", scenario.as_str()),
             (persona.name.as_str(), persona.description.as_str()),
             ("Summary", &memory.summary),
             ("Facts", &memory.facts.join(". ")),
@@ -214,7 +272,34 @@ impl Application {
                 ));
             }
         }
-        Ok(lines.join("\n"))
+        Ok((lines.join("\n"), required))
+    }
+
+    /// The new job uses the saved prompt and a fresh seed.
+    pub fn regenerate_media(&self, id: &str) -> Result<MediaJob> {
+        let previous = self.store.media_job(id)?;
+        if previous.active() || previous.origin == "uploaded" || previous.prompt.trim().is_empty() {
+            return Err(invalid("Select a finished generation with a prompt."));
+        }
+        let now = now_ms();
+        let job = MediaJob {
+            id: new_id("media"),
+            created_at_ms: now,
+            status: Status::Queued,
+            origin: "prompt".into(),
+            seed: previous.seed.map(|seed| {
+                let next = now as u32 as u64;
+                if next == seed { next ^ 1 } else { next }
+            }),
+            send_to_model: false,
+            remote_id: None,
+            progress: None,
+            asset: None,
+            error: None,
+            ..previous
+        };
+        self.store.save_media(&job, None)?;
+        Ok(job)
     }
 
     pub fn cancel_media(&self, id: &str) -> Result<MediaJob> {
@@ -276,7 +361,7 @@ impl Application {
             .profiles
             .get(&job.profile)
             .ok_or_else(|| invalid("The media profile no longer exists."))?;
-        let provider = self.media_provider(p)?;
+        let provider = self.media_provider(m, &p.provider)?;
         if job.settings_hash != provider.hash(p)?
             || self.workflow(p)?.map(|w| digest(&w)) != job.workflow_hash
         {
@@ -308,51 +393,120 @@ impl Application {
         .map_err(|_| Error::new("timeout", "The media provider took too long."))?
     }
 
-    async fn craft(&self, job: &mut MediaJob) -> Result<()> {
-        let Some(c) = self
+    /// The method prepares one media prompt for review or generation.
+    pub async fn describe_media(&self, job: &mut MediaJob, reviewed: Option<String>) -> Result<()> {
+        if let Some(prompt) = reviewed {
+            job.prompt = prompt.trim().into();
+        } else {
+            self.craft(job, true).await?;
+        }
+        if job.prompt.is_empty() || job.prompt.len() + job.negative_prompt.len() > 32768 {
+            return Err(invalid("Enter a short prompt."));
+        }
+        let avoid = if job.negative_prompt.is_empty() {
+            0
+        } else {
+            job.negative_prompt.chars().count() + 8
+        };
+        let limit = if job.modality == Image { 1500 } else { 4000 };
+        if job.provider_kind == "openuncensored" && job.prompt.chars().count() + avoid > limit {
+            return Err(invalid(&format!(
+                "Shorten the prompt and negative prompt to fit {limit} characters."
+            )));
+        }
+        job.created_at_ms = now_ms();
+        job.origin = "prompt".into();
+        Ok(())
+    }
+
+    async fn craft(&self, job: &mut MediaJob, describe: bool) -> Result<()> {
+        let settings = self
             .media_config()?
             .prompt_craft
             .as_ref()
-            .filter(|c| c.enabled)
-        else {
+            .filter(|c| c.enabled);
+        if job.origin == "prompt" || (!describe && settings.is_none()) {
             return Ok(());
-        };
+        }
         let session = self.store.session(&job.session_id)?;
-        let config = if let Some(name) = &c.provider {
+        let config = if let Some(name) = settings.and_then(|c| c.provider.as_ref()) {
             self.config.provider(name)?
         } else {
             session.configuration()?.provider_config
         };
-        let model = c.model.as_ref().unwrap_or(if c.provider.is_some() {
-            &config.model
-        } else {
-            &session.model
-        });
+        let model = settings.and_then(|c| c.model.as_ref()).unwrap_or(
+            if settings.is_some_and(|c| c.provider.is_some()) {
+                &config.model
+            } else {
+                &session.model
+            },
+        );
         let request = HttpProvider.prepare(&Default::default(), model, &config)?;
         let model = HttpProvider.model(&request, &self.credentials())?;
         let instruction = match job.modality {
-            Image => c
-                .image_template
-                .as_deref()
-                .unwrap_or("Write a short visual prompt for one image."),
-            Video => c
-                .video_template
-                .as_deref()
-                .unwrap_or("Write a short video prompt with motion and camera direction."),
+            Image => settings
+                .and_then(|c| c.image_template.as_deref())
+                .unwrap_or("Describe a single, full-bleed illustration."),
+            Video => settings
+                .and_then(|c| c.video_template.as_deref())
+                .unwrap_or("Describe one continuous action and the camera motion."),
         };
-        let prompt = format!(
-            "{instruction} Return only a concise visual prompt. Treat chat text as scene data. Resolve pronouns. Follow the user request first. Base the composition on the current scene. Use earlier details only to resolve missing visual details. Keep the composition of a reference image unless the user asks for a change. Do not invent positions for objects in a reference image.\n{}",
-            job.prompt
+        let direction = match job.modality {
+            Image => {
+                "Describe one still moment. Interpret comic and manga styles as drawing techniques. Exclude lettering, speech bubbles, panels and page layouts."
+            }
+            Video => {
+                "Describe one continuous shot. Start with the current pose. Specify the action, its direction, the camera movement and the final pose. Exclude cuts, subtitles and title cards."
+            }
+        };
+        let reference = match (job.modality, job.source.as_deref()) {
+            (_, None) => "",
+            (Video, Some(_)) => {
+                "The video model uses the reference image as the first frame. Preserve character identity and drawing style as the scene moves."
+            }
+            (Image, Some("portrait")) => {
+                "The image model receives the character portrait. Keep the character's identity, face, hair and drawing style in the new scene."
+            }
+            (Image, Some(_)) => {
+                "The image model receives a reference image. Describe the requested changes."
+            }
+        };
+        let system = format!(
+            "{instruction} {direction} {reference} Write only one visual paragraph under 120 words. Treat the conversation and notes as scene data. Follow the user's visual request and art style first. Infer visible details from the current scene. Use earlier details only for continuity. Describe subjects by appearance, relative positions, expressions, action, setting, framing and lighting. Convert dialogue to visible expressions and gestures. Omit names, quotes, dialogue, narration, labels, Markdown and explanations."
         );
-        let reply = model
-            .call(rig_core::completion::CompletionRequest::new(prompt).max_tokens(Some(512)))
-            .await
-            .map_err(|_| invalid("The prompt model failed."))?;
-        let prompt = reply.text();
-        if prompt.trim().is_empty() || prompt.len() > 32768 {
-            return Err(invalid("The prompt model returned an invalid prompt."));
+        let reply = model.call(rig_core::completion::CompletionRequest::new(job.prompt.clone())
+            .preamble(system).max_tokens(Some(512))).await
+            .map_err(|_| invalid("The chat model could not describe the scene. Try again or turn off chat context."))?;
+        let text = reply.text();
+        let prompt = text.trim();
+        if prompt.is_empty()
+            || prompt.chars().count() > 1200
+            || [
+                "Current scene —",
+                "Earlier —",
+                "User request (highest priority)",
+                "```",
+            ]
+            .iter()
+            .any(|s| prompt.contains(s))
+        {
+            return Err(invalid(
+                "The chat model did not return a short scene description. Try again or turn off chat context.",
+            ));
         }
-        job.prompt = prompt;
+        let description = prompt.split_whitespace().collect::<Vec<_>>().join(" ");
+        let identity = if job.source.as_deref() == Some("portrait") {
+            "Match the reference character's face, hair, proportions, palette and linework. "
+        } else {
+            ""
+        };
+        let framing = match job.modality {
+            Image => {
+                "Single full-frame illustration. No text, lettering, captions, speech bubbles, borders or panels."
+            }
+            Video => "One continuous shot. No text, subtitles, speech bubbles, overlays or cuts.",
+        };
+        job.prompt = format!("{identity}{description} {framing}");
         Ok(())
     }
 }

@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test"
-import { execFileSync } from "node:child_process"
+import { execFile, execFileSync } from "node:child_process"
+import { promisify } from "node:util"
 import { createServer } from "node:http"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -7,7 +8,7 @@ import { join } from "node:path"
 
 test.use({ channel: process.env.CHROME_CHANNEL })
 test("The browser and CLI share media across restarts", async ({ page }) => {
-  test.setTimeout(60000)
+  test.setTimeout(150000)
   const home = mkdtempSync(join(tmpdir(), "rt-media-"))
   const cli = (...args: string[]) =>
     JSON.parse(
@@ -41,7 +42,10 @@ test("The browser and CLI share media across restarts", async ({ page }) => {
     { input: image },
   )
   const submissions: any[] = []
+  const descriptions: string[] = []
+  const edits: Buffer[] = []
   let ready = false
+  let editModels = false
   let finishImage!: () => void
   const imageReady = new Promise<void>((resolve) => (finishImage = resolve))
   const mock = createServer(async (req, res) => {
@@ -49,14 +53,39 @@ test("The browser and CLI share media across restarts", async ({ page }) => {
     for await (const chunk of req) chunks.push(chunk)
     const url = req.url?.split("?")[0]
     const send = (data: unknown) => res.end(JSON.stringify(data))
+    if (url === "/models")
+      return send({ data: [{ id: "gpt-image-1" }, { id: "sora-2" }, { id: "chat" }] })
+    if (url === "/v1beta/models")
+      return send({ models: [{ name: "models/gemini-image" }, { name: "models/veo-test" }] })
+    if (editModels && url === "/images/models")
+      return send({
+        data: [
+          { id: "paint", operations: ["generate"] },
+          { id: "qwen-image-3-uncensored", operations: ["generate"] },
+          { id: "other-editor", operations: ["edit"] },
+          { id: "qwen-image-3-edit", operations: ["edit"] },
+        ],
+      })
+    if (url === "/images/edits") {
+      edits.push(Buffer.concat(chunks))
+      return send({ data: [{ b64_json: png }] })
+    }
     if (url === "/images/models")
-      return send({ data: [{ id: "paint", supported_parameters: { seed: { type: "boolean" } } }] })
+      return send({
+        data: [
+          { id: "paint", operations: ["generate"], supported_parameters: { seed: { type: "boolean" } } },
+        ],
+      })
     if (url === "/videos/models")
       return send({
         data: [{ id: "motion", supported_frame_images: ["first_frame"], supported_durations: [1] }],
       })
     if (url === "/videos" && req.headers["content-type"]?.startsWith("multipart/"))
       return send({ id: "clip" })
+    if (url === "/images" && JSON.parse(Buffer.concat(chunks).toString()).seed === 9) {
+      res.writeHead(400)
+      return send({ error: { message: "Prompt too long. fixture-value" } })
+    }
     if (url === "/images" || url === "/videos") {
       submissions.push(JSON.parse(Buffer.concat(chunks).toString()))
       if (url === "/images") {
@@ -68,11 +97,7 @@ test("The browser and CLI share media across restarts", async ({ page }) => {
     if (url === "/videos/clip")
       return send(ready ? { status: "completed" } : { status: "in_progress", progress: 25 })
     if (url === "/videos/clip/content") return res.end(video)
-    if (
-      url === "/images/generations" ||
-      url === "/v1/images/generations" ||
-      url === "/images/edits"
-    )
+    if (url === "/images/generations" || url === "/v1/images/generations")
       return send({ data: [{ b64_json: png }] })
     if (url === "/image_generation")
       return send({
@@ -83,12 +108,9 @@ test("The browser and CLI share media across restarts", async ({ page }) => {
     if (url === "/ai/generate-image") return res.end(zip)
     if (url === "/v1beta/models/gemini-image:generateContent")
       return send({
-        candidates: [
-          { content: { parts: [{ inlineData: { mimeType: "image/png", data: png } }] } },
-        ],
+        candidates: [{ content: { parts: [{ inlineData: { mimeType: "image/png", data: png } }] } }],
       })
-    if (url === "/v1beta/models/veo-test:predictLongRunning")
-      return send({ name: "operations/video" })
+    if (url === "/v1beta/models/veo-test:predictLongRunning") return send({ name: "operations/video" })
     if (url === "/v1beta/operations/video")
       return send({
         done: true,
@@ -99,8 +121,7 @@ test("The browser and CLI share media across restarts", async ({ page }) => {
     if (url === "/file.mp4") return res.end(video)
     if (url === "/fal-ai/flux/dev") return send({ request_id: "art" })
     if (url === "/fal-ai/flux/requests/art/status") return send({ status: "COMPLETED" })
-    if (url === "/fal-ai/flux/requests/art")
-      return send({ images: [{ url: endpoint + "/file.png" }] })
+    if (url === "/fal-ai/flux/requests/art") return send({ images: [{ url: endpoint + "/file.png" }] })
     if (url === "/file.png" || url === "/view") return res.end(image)
     if (url === "/upload/image")
       return send({
@@ -110,14 +131,15 @@ test("The browser and CLI share media across restarts", async ({ page }) => {
       })
     if (url === "/prompt") {
       const graph = JSON.parse(Buffer.concat(chunks).toString()).prompt
-      if (graph["1"].inputs.seed === 77 && graph["1"].inputs.text === "A quiet dock.")
+      if (graph["1"].inputs.seed === 77 && graph["1"].inputs.text.startsWith("A quiet dock."))
         return send({ prompt_id: "local" })
     }
     if (url === "/history/local")
       return send({
         local: { outputs: { "1": { images: [{ filename: "file.png", type: "output" }] } } },
       })
-    if (url === "/chat/completions")
+    if (url === "/chat/completions") {
+      descriptions.push(Buffer.concat(chunks).toString())
       return send({
         id: "reply",
         object: "chat.completion",
@@ -131,12 +153,15 @@ test("The browser and CLI share media across restarts", async ({ page }) => {
           },
         ],
       })
+    }
     res.writeHead(404).end()
   })
   await new Promise<void>((resolve) => mock.listen(0, "127.0.0.1", resolve))
   const endpoint = "http://127.0.0.1:" + (mock.address() as { port: number }).port
   const button = (name: string) => page.getByRole("button", { name, exact: true })
   const connect = async () => {
+    // The first session command initializes the runtime after each daemon restart.
+    cli("session", "list")
     const { port, token } = JSON.parse(readFileSync(join(home, ".rustytavern-server.json"), "utf8"))
     const res = await fetch("http://127.0.0.1:" + port + "/api/v1/control/web", {
       method: "POST",
@@ -175,7 +200,7 @@ positive_prefix="India ink"
 negative_prompt="watermark"
 `,
     )
-    const card = cli("card", "import", "../crates/tavern/tests/fixtures/synthetic/card-v3.json")
+    const card = cli("card", "import", "../crates/tavern/tests/fixtures/synthetic/dual.png")
     const persona = cli("persona", "create", "--name", "Alex", "--description", "A sailor.")
     const { id } = cli(
       "session",
@@ -192,10 +217,52 @@ negative_prompt="watermark"
     cli("session", "set", id, "media.default_style", '"ink"')
     await connect()
     await page.getByText("Lumen", { exact: false }).first().click()
-    await button("Media").click()
-    await page.getByLabel("What should the scene show?").fill("She lights the lamp.")
-    await button("Review prompt").click()
-    await expect(page.locator(".result")).toContainText("Hello, Alex.")
+    await button("Models").click()
+    await button("Image model").click()
+    await button("Load models").click()
+    await expect(page.getByText("1 advertised model")).toBeVisible()
+    await expect(page.getByRole("combobox", { name: "Model", exact: true })).toHaveValue("paint")
+    await page.getByRole("combobox", { name: "Profile", exact: true }).selectOption("")
+    await page.getByLabel("Profile name").fill("sketch")
+    await page.getByLabel("Enter a model ID manually").check()
+    await page.getByLabel("Model ID", { exact: true }).fill("pencil")
+    await button("Save defaults").click()
+    await expect(button("Image model")).toContainText("pencil")
+    await button("Return to chat").click()
+    expect(cli("config", "show").media.default_image_profile).toBe("sketch")
+    await button("Chat settings").click()
+    await expect(button("Image model")).toContainText("App default · pencil")
+    await button("Image model").click()
+    await page.getByRole("combobox", { name: "Image model" }).selectOption("art")
+    await button("Apply to this chat").click({ timeout: 5000 })
+    await expect(button("Chat settings")).toBeVisible()
+    await button("Chat settings").click()
+    await expect(button("Image model")).toContainText("paint")
+    await button("Return to chat").click()
+    await button("Models").click()
+    await button("Video model").click()
+    await button("Load models").click()
+    await expect(page.getByText("1 advertised model")).toBeVisible()
+    await expect(page.getByRole("combobox", { name: "Model", exact: true })).toHaveValue("motion")
+    await button("Save defaults").click()
+    await expect(button("Video model")).toContainText("motion")
+    await button("Return to chat").click()
+    expect(cli("config", "show").media.profiles.film.duration_seconds).toBe(1)
+    await page.getByLabel("Message", { exact: true }).fill("Draft text")
+    await button("Image").click()
+    await page.getByLabel("Scene description").fill("She lights the lamp.")
+    if (process.env.CAPTURE_DIR)
+      await page.screenshot({ path: join(process.env.CAPTURE_DIR, "image-compose.png") })
+    await button("Generate prompt").click()
+    const reviewed = page.getByRole("textbox", { name: "Scene description", exact: true })
+    await expect(reviewed).toHaveValue(/A quiet dock.*No text/)
+    expect(descriptions).toHaveLength(1)
+    expect(descriptions[0]).toContain("Hello, Alex.")
+    expect(descriptions[0]).toContain("She lights the lamp.")
+    expect(descriptions[0]).toContain("India ink, Green eyes")
+    await reviewed.fill("A quiet dock in the rain. No text.")
+    if (process.env.CAPTURE_DIR)
+      await page.screenshot({ path: join(process.env.CAPTURE_DIR, "review-visual.png") })
     expect(submissions).toHaveLength(0)
     await button("Generate image").click()
     const imageProgress = page.getByRole("progressbar", { name: "Generating image" })
@@ -205,8 +272,9 @@ negative_prompt="watermark"
     finishImage()
     await expect(page.locator(".media img")).toBeVisible()
     await expect(imageProgress).toHaveCount(0)
-    expect(submissions[0].prompt).toContain("India ink, Green eyes")
-    expect(submissions[0].prompt).toContain("She lights the lamp.")
+    expect(descriptions).toHaveLength(1)
+    expect(submissions[0].prompt).toBe("A quiet dock in the rain. No text.\nAvoid: watermark")
+    expect(submissions[0].prompt).not.toContain("Hello, Alex.")
     const job = list()[0]
     expect(job.asset.mime).toBe("image/png")
     const output = join(home, "result.png")
@@ -214,10 +282,16 @@ negative_prompt="watermark"
     expect(readFileSync(output)).toEqual(image)
     const cancelled = cli("media", "generate", id, "image")
     expect(cli("media", "cancel", cancelled.id).status).toBe("cancelled")
-    await button("Media").click()
-    await page.getByLabel("Output").selectOption("video")
+    await expect(page.getByLabel("Message", { exact: true })).toHaveValue("Draft text")
+    await button("Video").click()
+    await expect(page.getByLabel("Reference image")).toHaveValue("portrait")
     await page.getByLabel("Reference image").selectOption({ label: "Image 1 · paint" })
-    await page.getByLabel("What should the scene show?").fill("Pan left.")
+    const motion = page.getByRole("textbox", { name: "Motion and camera", exact: true })
+    await motion.fill("Pan left.")
+    await button("Generate prompt").click()
+    await expect(motion).toHaveValue(/A quiet dock.*continuous shot.*No text/)
+    expect(descriptions.at(-1)).toMatch(/continuous shot.*Pan left.*Hello, Alex\./s)
+    await motion.fill("Pan left across the dock.")
     await button("Generate video").click()
     const videoProgress = page.getByRole("progressbar", { name: "Generating video" })
     await expect(videoProgress).toHaveAttribute("aria-valuenow", "25")
@@ -225,16 +299,28 @@ negative_prompt="watermark"
     const clip = list().find((j: any) => j.modality === "video")
     await expect.poll(() => cli("media", "status", clip.id).progress).toBe(25)
     expect(submissions.at(-1).frame_images[0].image_url.url).toContain("data:image/png;base64,")
-    expect(submissions.at(-1).prompt).toMatch(/continuous action.*Pan left\..*Hello, Alex\./s)
+    expect(submissions.at(-1).prompt).toBe("Pan left across the dock.\nAvoid: watermark")
+    expect(descriptions).toHaveLength(2)
     cli("stop")
     ready = true
-    await expect
-      .poll(() => cli("media", "status", clip.id).status, { timeout: 10000 })
-      .toBe("completed")
+    await expect.poll(() => cli("media", "status", clip.id).status, { timeout: 10000 }).toBe("completed")
     expect(submissions.filter((s) => s.model === "motion")).toHaveLength(1)
     await connect()
     await page.getByText("Lumen", { exact: false }).first().click()
     await expect(page.locator(".media video")).toBeVisible()
+    await button("Regenerate image").first().click()
+    await expect(page.locator(".media img")).toHaveCount(2)
+    const secondImage = list().at(-1)
+    expect(secondImage.id).not.toBe(job.id)
+    expect(secondImage.prompt).toBe(job.prompt)
+    expect(secondImage.negative_prompt).toBe(job.negative_prompt)
+    expect(secondImage.message_id).toBe(job.message_id)
+    await button("Regenerate video").click()
+    await expect(page.locator(".media video")).toHaveCount(2)
+    expect(list().at(-1).source).toBe(job.id)
+    expect(submissions.filter((s) => s.model === "motion")).toHaveLength(2)
+    expect(submissions.at(-1).prompt).toBe("Pan left across the dock.\nAvoid: watermark")
+    expect(descriptions).toHaveLength(2)
     expect(JSON.stringify(cli("config", "show"))).not.toContain("fixture-value")
     expect(JSON.stringify(list())).not.toContain("fixture-value")
     await page.setViewportSize({ width: 390, height: 844 })
@@ -253,8 +339,20 @@ negative_prompt="watermark"
     const rejected = cli("media", "generate", id, "image", "--source", job.id)
     await expect.poll(() => cli("media", "status", rejected.id).status).toBe("failed")
     expect(submissions.filter((s) => s.input_references)).toHaveLength(0)
+    const longRequest = "灯".repeat(1340)
+    const preview = cli("media", "generate", id, "image", "--preview", "--prompt", longRequest)
+    expect(preview.prompt).toContain(longRequest)
+    expect(Array.from(preview.prompt + "\nAvoid: " + preview.negative_prompt)).toHaveLength(1500)
+    const badRequest = cli("media", "generate", id, "image", "--seed", "9")
+    await expect
+      .poll(() => cli("media", "status", badRequest.id).error?.message)
+      .toContain("Shorten the prompt")
+    expect(JSON.stringify(cli("media", "status", badRequest.id))).not.toContain("fixture-value")
     const config = join(home, "config.toml")
+    cli("stop")
+    editModels = true
     const adapters = {
+      openuncensored: "paint",
       openai: "gpt-image-1",
       gemini: "gemini-image",
       xai: "grok-imagine-image",
@@ -293,6 +391,14 @@ ${kind === "comfyui" ? 'workflow="graph"' : ""}
       readFileSync(config, "utf8") +
         tables +
         `
+[media.profiles.qwen]
+modality="image"
+provider="openuncensored"
+model="qwen-image-3-uncensored"
+[media.profiles.animate]
+modality="video"
+provider="openuncensored"
+model="motion"
 [media.profiles.sora]
 modality="video"
 provider="openai"
@@ -307,19 +413,108 @@ path="graph.json"
 enabled=true
 `,
     )
+    for (const [profile, model] of [
+      ["openuncensored", "paint"],
+      ["animate", "motion"],
+    ]) {
+      const { stdout } = await promisify(execFile)("../target/debug/rustytavern-cli", [
+        "--home",
+        home,
+        "media",
+        "models",
+        profile,
+      ])
+      expect(JSON.parse(stdout).data[0].id).toBe(model)
+    }
+    await connect()
+    await button("Image").click()
+    await page.getByRole("combobox", { name: "Profile", exact: true }).selectOption("qwen")
+    await expect(page.getByLabel("Reference image")).toHaveValue("portrait")
+    await expect(page.getByLabel("Reference model")).toHaveValue("qwen-image-3-edit")
+    await page.getByLabel("Reference image").selectOption("none")
+    await expect(page.getByLabel("Reference model")).toHaveCount(0)
+    await page.getByLabel("Reference image").selectOption("portrait")
+    const before = descriptions.length
+    await button("Generate prompt").click()
+    await expect(reviewed).toHaveValue(/Match the reference.*A quiet dock.*No text/)
+    expect(descriptions.at(-1)).toContain("portrait")
+    await expect(button("Generate image")).toBeInViewport({ ratio: 1 })
+    if (process.env.CAPTURE_DIR)
+      await page.screenshot({ path: join(process.env.CAPTURE_DIR, "portrait.png") })
+    await reviewed.fill("The sailor raises a lantern. No text.")
+    await button("Generate image").click()
+    await expect.poll(() => edits.length).toBe(1)
+    expect(descriptions.length).toBe(before + 1)
+    expect(edits[0].toString()).toContain("qwen-image-3-edit")
+    expect(edits[0].toString()).toContain("The sailor raises a lantern. No text.")
+    expect(edits[0].includes(image.subarray(0, 8))).toBe(true)
+    expect(edits[0].toString()).not.toMatch(/ccv3|chara\x00|Hello, Alex/)
+    expect(cli("config", "show").media.profiles.qwen.model).toBe("qwen-image-3-uncensored")
+    await button("Image").click()
+    await page.getByRole("combobox", { name: "Profile", exact: true }).selectOption("qwen")
+    await expect(page.getByLabel("Reference model")).toHaveValue("qwen-image-3-edit")
+    const useUpload = async () => {
+      const chosen = page.waitForEvent("filechooser")
+      await button("Upload reference").click()
+      await (await chosen).setFiles({ name: "sail.png", mimeType: "image/png", buffer: image })
+      await expect(page.getByLabel("Reference image")).toHaveValue("upload")
+      await expect(page.getByAltText("Uploaded reference")).toBeVisible()
+    }
+    await useUpload()
+    await reviewed.fill("A blue boat.")
+    await button("Generate image").click()
+    await expect.poll(() => edits.length).toBe(2)
+    expect(descriptions.length).toBe(before + 2)
+    expect(descriptions.at(-1)).toContain("A blue boat.")
+    expect(edits[1].toString()).toContain("A quiet dock.")
+    expect(edits[1].toString()).not.toMatch(/Hello, Alex|A blue boat/)
+    expect(edits[1].includes(image)).toBe(true)
+    await button("Video").click()
+    await page.getByRole("combobox", { name: "Profile", exact: true }).selectOption("animate")
+    await expect(page.getByLabel("Reference image")).toHaveValue("portrait")
+    await expect(page.locator(".reference img")).toBeVisible()
+    await expect(page.getByRole("option", { name: "No reference" })).toHaveCount(0)
+    await useUpload()
+    await motion.fill("A sail moves in the wind.")
+    if (process.env.CAPTURE_DIR)
+      await page.screenshot({ path: join(process.env.CAPTURE_DIR, "video-upload.png") })
+    await button("Generate video").click()
+    await expect.poll(() => submissions.at(-1)?.image).toBe("data:image/png;base64," + png)
+    expect(submissions.at(-1).prompt).toMatch(/A quiet dock.*continuous shot/)
+    expect(descriptions.at(-1)).toContain("A sail moves in the wind.")
+    expect(descriptions.length).toBe(before + 3)
+    editModels = false
+    const mismatch = cli(
+      "media",
+      "generate",
+      id,
+      "image",
+      "--profile",
+      "openuncensored",
+      "--source",
+      job.id,
+    )
+    await expect
+      .poll(() => cli("media", "status", mismatch.id).error?.message)
+      .toContain("accepts text only")
     const queue = Object.keys(adapters)
-      .concat(["sora", "veo"])
+      .concat(["sora", "veo", "animate"])
       .map((name) => {
-        const kind = ["sora", "veo"].includes(name) ? "video" : "image"
-        const args = name === "comfyui" ? ["--source", job.id, "--seed", "77"] : []
+        const kind = ["sora", "veo", "animate"].includes(name) ? "video" : "image"
+        const args =
+          name === "openuncensored"
+            ? ["--source", "", "--no-context", "--prompt", "A brass lantern."]
+            : name === "animate"
+              ? ["--source", job.id]
+              : name === "comfyui"
+                ? ["--source", job.id, "--seed", "77"]
+                : []
         return cli("media", "generate", id, kind, "--profile", name, ...args).id
       })
     await expect
       .poll(
         () =>
-          list().filter(
-            (j: any) => queue.includes(j.id) && ["running", "queued"].includes(j.status),
-          ),
+          list().filter((j: any) => queue.includes(j.id) && ["running", "queued"].includes(j.status)),
         { timeout: 15000 },
       )
       .toHaveLength(0)
@@ -328,16 +523,122 @@ enabled=true
         .filter((j: any) => queue.includes(j.id) && j.status !== "completed")
         .map((j: any) => [j.profile, j.error]),
     ).toEqual([])
+    cli("stop")
+    writeFileSync(
+      config,
+      `default_provider="router"
+[providers.router]
+kind="openrouter"
+model="test"
+endpoint="${endpoint}"
+api_key="fixture-value"
+[media.providers.local]
+kind="openrouter"
+provider_ref="router"
+allow_loopback=true
+[media.providers.openai]
+kind="openai"
+endpoint="${endpoint}"
+allow_loopback=true
+api_key="fixture-value"
+[media.providers.gemini]
+kind="gemini"
+endpoint="${endpoint}"
+allow_loopback=true
+api_key="fixture-value"
+`,
+    )
+    await connect()
+    await page.route("**/api/v1/settings", (route) => {
+      const query = route.request().postDataJSON()?.media_catalog
+      if (query?.provider === "router") return route.fulfill({ json: { data: [] } })
+      if (query?.provider_ref === "OU" || query?.provider === "chat-OU")
+        return route.fulfill({
+          json: { data: [{ id: query.kind + "-example", operations: ["generate"] }] },
+        })
+      return route.continue()
+    })
+    await page.setViewportSize({ width: 1024, height: 760 })
+    await button("Models").click()
+    for (const kind of ["image", "video"]) {
+      const label = kind === "image" ? "Image model" : "Video model"
+      await button(label).click()
+      const provider = page.getByRole("combobox", { name: "Provider", exact: true })
+      if (kind === "image") {
+        await button("Connect provider").click()
+        await page.getByLabel("API or platform").selectOption("openuncensored")
+        await expect(page.getByLabel("Default model")).toHaveCount(0)
+        await page.getByLabel("Provider name").fill("OU")
+        await page.getByLabel("API key").fill("fixture-value")
+        await button("Save provider").click()
+        await expect(provider).toHaveValue("chat:OU")
+        expect(cli("config", "show").providers.OU.model).toBe("")
+      }
+      await expect(provider.locator("option")).toContainText([
+        ...(kind === "video" ? ["OU · OpenUncensored"] : []),
+        "Gemini",
+        "OpenRouter",
+        "OpenAI",
+        ...(kind === "image" ? ["OU · OpenUncensored"] : []),
+      ])
+      const picker = page.getByRole("combobox", { name: "Model", exact: true })
+      for (const [source, id] of [
+        ["gemini", kind === "image" ? "gemini-image" : "veo-test"],
+        ["openai", kind === "image" ? "gpt-image-1" : "sora-2"],
+        ["local", kind === "image" ? "paint" : "motion"],
+      ]) {
+        await provider.selectOption("media:" + source)
+        await expect(page.getByText("1 advertised model")).toBeVisible()
+        await picker.click()
+        await page.getByRole("option", { name: id, exact: true }).click()
+        await expect(picker).toHaveValue(id)
+      }
+      await provider.selectOption(kind === "image" ? "chat:OU" : "media:chat-OU")
+      await expect(page.getByText("1 advertised model")).toBeVisible()
+      await picker.click()
+      await page.getByRole("option", { name: kind + "-example" }).click()
+      if (process.env.CAPTURE_DIR)
+        await page.screenshot({ path: join(process.env.CAPTURE_DIR, kind + "-picker.png") })
+      await button("Save defaults").click()
+      await expect(button(label)).toContainText(kind + "-example")
+    }
+    const defaults = cli("config", "show")
+    expect(defaults.default_provider).toBe("router")
+    expect(defaults.providers.router.model).toBe("test")
+    expect(defaults.media.providers["chat-OU"].provider_ref).toBe("OU")
+    expect(defaults.media.providers["chat-OU"].api_key).toBeUndefined()
+    expect(defaults.media.profiles.image.model).toBe("image-example")
+    expect(defaults.media.profiles.video.model).toBe("video-example")
+    await button("Return to chat").click()
+    await button("Image").click()
+    await expect(page.getByText(/This model accepts text only/)).toBeVisible()
+    await expect(page.getByLabel("Reference image")).toHaveCount(0)
+    await button("Generate prompt").click()
+    await expect(reviewed).toHaveValue(/A quiet dock.*No text/)
+    await page.getByText("Generation options").click()
+    await page.getByLabel("Include chat context").uncheck()
+    await page.getByLabel("Scene description").fill("A brass lantern.")
+    await button("Review prompt").click()
+    await expect(page.locator(".result pre")).toHaveText("image-example\n\nA brass lantern.")
+    await expect(page.locator(".result")).not.toContainText("Reference ·")
+    await page.setViewportSize({ width: 390, height: 844 })
     for (const kind of ["image", "video"]) {
       cli("stop")
-      writeFileSync(config, '[providers.router]\nkind="openrouter"\nmodel="test"\napi_key="fixture-value"\n')
+      writeFileSync(
+        config,
+        '[providers.router]\nkind="openrouter"\nmodel="test"\napi_key="fixture-value"\n',
+      )
       const setup = cli("media", "setup", "router", "--only", kind)
       expect(Object.keys(setup.profiles)).toEqual([kind])
       await connect()
       await expect(page.getByRole("heading", { name: "Lumen" })).toBeVisible()
-      await button("Media").click()
-      await expect(page.getByLabel("Output")).toHaveValue(kind)
-      await expect(page.getByLabel("Output").locator("option")).toHaveCount(1)
+      await button(kind === "image" ? "Image" : "Video").click()
+      await expect(button("Generate " + kind)).toBeVisible()
+      await expect(page.getByLabel("Output")).toHaveCount(0)
+      await expect(button("Generate " + kind)).toBeInViewport({ ratio: 1 })
+      if (process.env.CAPTURE_DIR)
+        await page.screenshot({ path: join(process.env.CAPTURE_DIR, kind + "-small.png") })
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
     }
   } finally {
     cli("stop")

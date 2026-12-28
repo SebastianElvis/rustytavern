@@ -6,9 +6,16 @@ The `rustytavernd` binary calls `serve`. Both clients use the [same HTTP API](..
 - `lib.rs` owns the listener, home lock, pairing and request checks.
 - `protocol.rs` defines the CLI flags, JSON commands and generated command schema.
 - `operations.rs` calls the product library. The handler accepts uploads and returns downloads.
+- The media generation command uses `describe` to request an image or video prompt from the chat model. A preview also makes this call.
+- The optional `reviewed_prompt` replaces that call. The optional `reference_model` selects an OpenUncensored editing model for one image.
+- The media command `regenerate` takes a job ID. It queues a new job with the saved prompt and reference.
+- The media generation command accepts `no_context`. The request then requires a prompt.
+- The provider command accepts a connection without a model. The browser sets the chat default with `chat_model` in `POST /api/v1/settings`.
 - The provider test reads the model list without saving a profile. The card commands update or remove library entries.
 - `runs.rs` owns active replies, event replay, cancellation and tool approval.
 - `settings.rs` supplies browser data and handles configuration changes.
+- The `media_catalog` field in `POST /api/v1/settings` lists models for a provider and an output type. The request saves no changes.
+- The `media_model` field in `POST /api/v1/settings` sets one default media profile. The server checks the settings tag before it saves the change.
 - The browser receives the character book ID and the entry count for each worldbook.
 
 The server imports the product library. The server has no terminal dependency.

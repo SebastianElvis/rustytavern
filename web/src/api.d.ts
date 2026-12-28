@@ -617,21 +617,39 @@ export interface components {
             op: "models";
             profile: string;
         } | {
+            /**
+             * @description The chat model converts the scene to an image or video prompt.
+             * @default false
+             */
+            describe?: boolean;
             kind: string;
             message?: string | null;
             negative?: string | null;
+            /**
+             * @description The request excludes the chat history, memory and character defaults.
+             * @default false
+             */
+            no_context?: boolean;
             /** @constant */
             op: "generate";
             /** @default false */
             preview?: boolean;
             profile?: string | null;
             prompt?: string | null;
+            /** @description The provider uses this editing model for one reference image. */
+            reference_model?: string | null;
+            /** @description The media model uses the reviewed prompt without a second chat request. */
+            reviewed_prompt?: string | null;
             /** Format: uint64 */
             seed?: number | null;
             session: string;
             /** @description The source is an image job ID, portrait, or a card asset URI. */
             source?: string | null;
             style?: string | null;
+        } | {
+            id: string;
+            /** @constant */
+            op: "regenerate";
         } | {
             appearance?: string | null;
             character: string;

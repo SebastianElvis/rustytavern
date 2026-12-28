@@ -509,6 +509,40 @@ impl Runtime {
         self.effective_lock["identity"].as_str().unwrap_or_default()
     }
 
+    // Each generation records its actual build. The saved session keeps its original lock.
+    fn accepts_composition(&self, mut saved: Value) -> bool {
+        let active = &self.effective_lock;
+        if saved == *active {
+            return true;
+        }
+        let previous = saved["native"]["artifact_hash"].clone();
+        let current = &active["native"]["artifact_hash"];
+        if active["preset"] != "tavern"
+            || previous == *current
+            || !previous
+                .as_str()
+                .is_some_and(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+        {
+            return false;
+        }
+        // Only the host and its built-in services share the executable hash.
+        saved["native"]["artifact_hash"] = current.clone();
+        for (list, field) in [("plugins", "manifest"), ("contributions", "provenance")] {
+            let Some(items) = saved[list].as_array_mut() else {
+                return false;
+            };
+            for item in items {
+                if item[field]["artifact_hash"] == previous {
+                    item[field]["artifact_hash"] = current.clone();
+                }
+            }
+        }
+        // Both identities include the executable hash through the built-in manifests.
+        saved["service_identity"] = active["service_identity"].clone();
+        saved["identity"] = active["identity"].clone();
+        saved == *active
+    }
+
     fn input_snapshot(
         &self,
         store: &dyn StoreBackend,
@@ -518,12 +552,12 @@ impl Runtime {
         retry_user: Option<&str>,
     ) -> Result<Value> {
         let configuration = session.configuration()?;
-        if configuration.composition != self.effective_lock
+        if !self.accepts_composition(configuration.composition)
             || configuration.profile != self.profile.id()
         {
             return Err(Error::new(
                 "pinned_composition_unavailable",
-                "The pinned composition is unavailable. The session requires an explicit configuration change.",
+                "The services or plugin settings changed. Review the changes before you apply the current configuration.",
             ));
         }
         if serde_json::to_value(&configuration.provider_config)? != serde_json::to_value(config)? {

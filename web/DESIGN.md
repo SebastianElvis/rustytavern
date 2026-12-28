@@ -3,6 +3,9 @@ name: RustyTavern
 description: One local user chats with a character on a warm ivory page.
 colors:
   clay: "#844936"
+  page-title: "#503729"
+  active-page: "#763e2d"
+  row-hover: "#f4eade"
   send: "#985d47"
   send-hover: "#7e4735"
   sage: "#55674d"
@@ -18,6 +21,10 @@ colors:
   prose: "#42372f"
   muted: "#746459"
 typography:
+  mobile-page-title:
+    fontFamily: "Georgia, serif"
+    fontSize: "25px"
+    fontWeight: 400
   welcome:
     fontFamily: "Georgia, serif"
     fontSize: "32px"
@@ -55,7 +62,7 @@ rounded:
   composer: "17px"
 spacing:
   row: "8px"
-  composer: "12px"
+  composer: "10px"
   approval: "16px"
   space: "36px"
 components:
@@ -112,15 +119,17 @@ components:
 
 **Creative North Star: "The open page"**
 
-The transcript shows user messages on the left and character messages on the right. Each chat bubble has a speaker name and a portrait.
+The transcript shows user messages on the right and character messages on the left. Each chat bubble has a speaker name and a portrait.
 
-The composer stays below the transcript. One Tools button opens the panel for Skills and MCP servers.
+The composer stays below the transcript. The wrench opens Tools. The paperclip attaches an image.
+Image and Video open separate forms in the composer. The app keeps the chat draft.
+Generate prompt fills the scene or motion field. Upload shows a thumbnail beside the reference selector.
 
 **Key Characteristics:**
 
 - Warm ivory background
 - Serif messages and sans serif controls
-- One composer with Tools, Media and Send
+- One composer with attachment, Tools, Image, Video and Send controls
 
 ## Colors
 
@@ -163,7 +172,10 @@ Georgia gives dialogue and the welcome title a common shape. Controls use the sy
 The transcript and composer share a center line and a maximum width of 780px.
 
 The navigation column uses 20vw within a range of 260px to 304px.
-The right panel uses 405px. Each column scrolls independently.
+Sidebar pages and chat settings use a 720px content column.
+The navigation highlights the current page. Each settings row pairs an icon and a label with a summary.
+The summary moves below the label at 620px. The page title uses Georgia at 32px on desktop and 25px on small screens.
+The right panel uses 405px for chat actions and composer tools. Each column scrolls independently.
 Messages use a 14px gap beside the portrait. At transcript widths of 600px or less, each portrait sits beside the name. The default gap between messages is 36px.
 
 | Maximum width | Change |

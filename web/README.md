@@ -13,8 +13,15 @@ Run these commands from the repository root.
 Run `npm --prefix web run dev` to rebuild files when you edit them.
 Refresh the browser after a build. The daemon serves the static files and HTTP API on the same port.
 
-**Models** lists models for the selected provider. **Test connection** checks a draft profile.
-**App settings** controls defaults. **Chat settings** controls the open chat.
+Each sidebar item opens a page. The browser keeps the chat draft when you switch pages.
+**App settings** shows defaults. **Chat settings** shows the settings for the open chat.
+**Models** lists chat, image and video models. Select a model to change its default.
+**Connect provider** groups compatible APIs and platform presets.
+The Chat Completions option uses the `custom` adapter. The Messages option uses the `anthropic` adapter.
+The app saves each connection without selecting a model.
+**Test connection** checks the connection before you save it.
+Each model picker loads a searchable list. **Load models** refreshes the list.
+OpenRouter, OpenUncensored, OpenAI and Gemini support image and video lists.
 **Characters** supports edits and removal. Existing chats keep their original cards.
 **Show details** expands an API error.
 The model field filters the list as you type.
@@ -23,9 +30,14 @@ The worldbook library shows the books that cards include.
 **Continue** extends a greeting or reply when the message box is empty.
 **Activity** counts steps. Expand **Activity** to see the update count.
 
-The chat shows your messages on the left and character replies on the right.
+The chat shows your messages on the right and character replies on the left.
 Chat requires no image or video model. You can configure either model or both.
-Select **Media** in the composer to [generate an image or a video](../docs/user-guide.md#images-and-videos).
+Clear **Include chat context** in **Generation options** to omit chat history, memory and character defaults.
+**Generate prompt** fills the image description or video motion from the chat. Both forms use your edits.
+**Reference image** accepts a portrait, a previous image or an upload when the model supports it.
+Select **Regenerate** below an image or video to request a new result with the same prompt.
+The paperclip attaches an image. The wrench opens **Tools**.
+Select **Image** or **Video** in the composer to [generate an image or a video](../docs/user-guide.md#images-and-videos).
 The chat shows the elapsed time and the progress that the provider reports.
 
 ## Tests

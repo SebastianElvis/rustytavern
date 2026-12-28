@@ -36,7 +36,8 @@ A bounded observer queue cannot block durable completion. The caller reads durab
 
 The [registry contract](developer.md#design) defines dependencies, rollback, ownership, and leases. The runtime selects decoder, driver, profile, provider, and store services from the frozen registry.
 A generation records that composition in its input snapshot. Each session pins its composition through an immutable [configuration revision](user-guide.md#session-configuration-revisions).
-The user must adopt a changed composition explicitly.
+The `tavern` preset accepts a new host build between generations if only the executable hash and its derived identities change.
+The user must adopt other composition changes explicitly.
 
 ### State and context
 
