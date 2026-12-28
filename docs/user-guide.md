@@ -666,7 +666,7 @@ The store does not replace an existing archive.
 
 The SQLite store saves the character book when you import a card.
 The store also imports compatible JSON worldbooks from CHARX archives.
-The store uses compact JSON for the character book. It retains the original bytes of separate files.
+The store reuses a character book with the same content. Field order and whitespace do not affect this check. The store retains separate files byte for byte.
 The database upgrade adds books from existing cards to the library.
 The prompt uses the character book once, even when you also select its library copy.
 Select any additional books that you want the chat to use.

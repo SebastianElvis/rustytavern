@@ -1,10 +1,6 @@
 use super::*;
 use protocol::*;
-use rustytavern::{
-    card::{Card, WorldBook},
-    plugins,
-    runtime::policy::AgentPolicy,
-};
+use rustytavern::{card::Card, plugins, runtime::policy::AgentPolicy};
 
 pub fn redacted(app: &Application, local: bool) -> rustytavern::Result<Value> {
     if local {
@@ -103,24 +99,21 @@ pub async fn bootstrap(State(s): State<Shared>, Query(f): Query<Filter>) -> Resu
             json!({"id":id, "grants":p.grants, "enabled":enabled.contains(&id)})
         }).collect::<Vec<_>>();
         let mut cards = app.store.list("card")?;
+        let mut books = app.store.list("worldbook")?;
         for card in &mut cards {
             let d = &card["document"]["data"];
             *card = json!({
                 "id": card["id"], "name": d["name"], "description": d["description"],
-                "embedded_book": WorldBook::embedded(d).map(|book| book.id().to_owned()),
+                "embedded_book": books.iter().find(|b| b["document"] == d["character_book"]).map(|b| &b["id"]),
                 "first_mes": d["first_mes"], "alternates": d["alternate_greetings"],
                 "format": card["format"], "diagnostics": card["diagnostics"]
             });
         }
-        let mut books = app.store.list("worldbook")?;
         for book in &mut books {
             let doc = &book["document"];
             let data = doc.get("data").filter(|_| doc.get("spec").is_some()).unwrap_or(doc);
-            let count = match &data["entries"] {
-                Value::Array(entries) => entries.len(),
-                Value::Object(entries) => entries.len(),
-                _ => 0,
-            };
+            let count = data["entries"].as_array().map(Vec::len)
+                .or_else(|| data["entries"].as_object().map(|entries| entries.len()));
             let name = data["name"].as_str().filter(|name| !name.trim().is_empty())
                 .or_else(|| cards.iter().find(|c| c["embedded_book"] == book["id"])?.get("name")?.as_str());
             *book = json!({"id":book["id"], "name":name, "count":count});

@@ -411,7 +411,12 @@ impl Card {
     }
 
     pub fn worldbooks(&self) -> Result<Vec<WorldBook>> {
-        let mut books = Vec::from_iter(WorldBook::embedded(self.data()));
+        let mut books = Vec::new();
+        if let Some(book) = self.data().get("character_book")
+            && let Ok(book) = WorldBook::import(&serde_json::to_vec(book)?)
+        {
+            books.push(book);
+        }
         if let Some(archive) = self.archive()? {
             books.extend(charx::worldbooks(archive)?);
         }

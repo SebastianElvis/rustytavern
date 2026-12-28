@@ -18,7 +18,7 @@ Prompt compilation performs no network or database operation.
 The storage contract stays independent of the SQLite implementation.
 The SQLite module owns transactions, migrations, fencing, and the [SQL schema](src/store/sqlite/schema.sql). The current schema version is 7.
 The store keeps card revisions that chats still use.
-The store saves each card and its worldbooks in one transaction. The prompt compiler uses the character book once.
+The store saves each card and its worldbooks in one transaction. The store reuses identical character books. The prompt compiler uses the character book once.
 The prompt compiler computes lore depth and timing from the current branch.
 The runtime crate owns generation execution.
 

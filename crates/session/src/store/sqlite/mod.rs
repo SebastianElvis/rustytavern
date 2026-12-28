@@ -218,7 +218,17 @@ fn insert_book(connection: &Connection, book: &WorldBook) -> Result<()> {
 }
 
 fn insert_card_books(connection: &Connection, card: &Card) -> Result<()> {
-    for book in card.worldbooks()? {
+    'books: for book in card.worldbooks()? {
+        if book.document() == &card.data()["character_book"]
+            && let Some(entries) = book.document()["entries"].as_array()
+        {
+            let mut query = connection.prepare_cached("SELECT json_extract(payload,'$.document') FROM worldbooks WHERE json_array_length(payload,'$.document.entries')=?1")?;
+            for row in query.query_map([entries.len() as i64], |row| row.get(0))? {
+                if decode::<Value>(row?)? == *book.document() {
+                    continue 'books;
+                }
+            }
+        }
         insert_book(connection, &book)?;
     }
     Ok(())

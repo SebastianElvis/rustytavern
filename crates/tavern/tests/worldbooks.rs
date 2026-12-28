@@ -81,6 +81,9 @@ async fn card_import_saves_all_books_and_uses_embedded_lore_once() {
     let mut embedded = book("The tide rises.").document()["data"].clone();
     embedded["token_budget"] = json!(500);
     document["data"]["character_book"] = embedded.clone();
+    embedded.sort_all_objects();
+    let embedded = WorldBook::import(&serde_json::to_vec_pretty(&embedded).unwrap()).unwrap();
+    store.save_worldbook(&embedded).unwrap();
     let extra = book("The harbor closes.");
     let mut archive = zip::ZipWriter::new(Cursor::new(Vec::new()));
     for (name, bytes) in [
@@ -98,11 +101,8 @@ async fn card_import_saves_all_books_and_uses_embedded_lore_once() {
     store.save_card(&card).unwrap();
     store.save_card(&card).unwrap();
     assert_eq!(store.list("worldbook").unwrap().len(), 3);
-    assert_eq!(
-        store.worldbook(extra.id()).unwrap().export_original(),
-        extra.export_original()
-    );
-    let embedded = WorldBook::import(&serde_json::to_vec(&embedded).unwrap()).unwrap();
+    let saved = store.worldbook(extra.id()).unwrap();
+    assert_eq!(saved.export_original(), extra.export_original());
     session.character_id = card.id;
     session.worldbook_ids = vec![embedded.id().into(), extra.id().into()];
     let runtime = Runtime::new(store);
@@ -392,8 +392,8 @@ async fn unsupported_rules_require_explicit_acceptance_and_native_books_remain_a
 #[test]
 fn database_migrations_retain_cards_and_add_worldbooks() {
     for setup in [
-        "DROP TABLE worldbooks; PRAGMA user_version=4;",
-        "DELETE FROM worldbooks; PRAGMA user_version=6;",
+        "DROP TABLE removed_cards; DROP TABLE worldbooks; PRAGMA user_version=4;",
+        "DROP TABLE removed_cards; DELETE FROM worldbooks; PRAGMA user_version=6;",
     ] {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("sessions.sqlite3");
@@ -407,9 +407,6 @@ fn database_migrations_retain_cards_and_add_worldbooks() {
             .unwrap();
         drop(store);
         let connection = rusqlite::Connection::open(&path).unwrap();
-        connection
-            .execute_batch("DROP TABLE removed_cards")
-            .unwrap();
         connection.execute_batch(setup).unwrap();
         drop(connection);
         let store = SqliteStore::open(&path).unwrap();
