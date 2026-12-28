@@ -128,6 +128,13 @@ async fn browser_access_limits_and_settings_conflicts() {
         .unwrap();
     assert!(!state.to_string().contains("test-only-value"));
     assert_eq!(state["config"]["providers"]["sample"]["configured"], true);
+    let invalid: Value = http.post(url("commands"))
+        .bearer_auth(token)
+        .json(&json!({"command":{"op":"config","command":{"op":"provider","api_key":"test-only-value"}}}))
+        .send().await.unwrap().json().await.unwrap();
+    assert_eq!(invalid["code"], "invalid_json");
+    assert!(invalid["detail"].as_str().unwrap().contains("name"));
+    assert!(!invalid.to_string().contains("test-only-value"));
     let save = || {
         http.post(url("settings"))
             .bearer_auth(token)

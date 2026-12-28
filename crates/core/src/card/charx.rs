@@ -1,4 +1,4 @@
-use crate::card::{MAX_INPUT_BYTES, MAX_JSON_BYTES};
+use crate::card::{MAX_INPUT_BYTES, MAX_JSON_BYTES, WorldBook};
 use crate::{Error, Result};
 use std::{
     collections::BTreeSet,
@@ -241,6 +241,30 @@ pub(super) fn document(bytes: &[u8]) -> Result<Vec<u8>> {
             "The archive has no root card.json entry.",
         )
     })
+}
+
+pub(super) fn worldbooks(bytes: &[u8]) -> Result<Vec<WorldBook>> {
+    let mut archive = open(bytes)?;
+    let mut books = Vec::new();
+    let mut remaining = MAX_EXPANDED_BYTES;
+    for index in 0..archive.len() {
+        let mut file = archive.by_index(index).map_err(|_| invalid())?;
+        let name = file.name().map_err(|_| invalid())?;
+        if name == "card.json" || !name.ends_with(".json") || file.size() > MAX_JSON_BYTES as u64 {
+            continue;
+        }
+        remaining = remaining.checked_sub(file.size()).ok_or_else(limit)?;
+        let mut json = Vec::new();
+        let size = file.size();
+        (&mut file).take(size + 1).read_to_end(&mut json)?;
+        if json.len() as u64 != size {
+            return Err(invalid());
+        }
+        if let Ok(book) = WorldBook::import(&json) {
+            books.push(book);
+        }
+    }
+    Ok(books)
 }
 
 pub(super) fn asset(bytes: &[u8], uri: &str) -> Result<Vec<u8>> {

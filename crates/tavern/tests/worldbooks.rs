@@ -74,6 +74,49 @@ fn archives_retain_original_bytes_and_reject_forged_records() {
     assert!(WorldBook::import(br#"{"entries":[{"keys":[],"content":false}]}"#).is_err());
 }
 #[tokio::test]
+async fn card_import_saves_all_books_and_uses_embedded_lore_once() {
+    let store = Arc::new(SqliteStore::memory().unwrap());
+    let mut session = target(store.as_ref(), vec![]);
+    let mut document = store.card(&session.character_id).unwrap().document;
+    let mut embedded = book("The tide rises.").document()["data"].clone();
+    embedded["token_budget"] = json!(500);
+    document["data"]["character_book"] = embedded.clone();
+    let extra = book("The harbor closes.");
+    let mut archive = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, bytes) in [
+        ("card.json", serde_json::to_vec(&document).unwrap()),
+        ("lorebooks/harbor.json", extra.export_original().to_vec()),
+        ("worldbooks/other.json", br#"{"entries":[]}"#.to_vec()),
+        ("settings.json", br#"{"theme":"dark"}"#.to_vec()),
+    ] {
+        archive
+            .start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        archive.write_all(&bytes).unwrap();
+    }
+    let card = Card::import(&archive.finish().unwrap().into_inner()).unwrap();
+    store.save_card(&card).unwrap();
+    store.save_card(&card).unwrap();
+    assert_eq!(store.list("worldbook").unwrap().len(), 3);
+    assert_eq!(
+        store.worldbook(extra.id()).unwrap().export_original(),
+        extra.export_original()
+    );
+    let embedded = WorldBook::import(&serde_json::to_vec(&embedded).unwrap()).unwrap();
+    session.character_id = card.id;
+    session.worldbook_ids = vec![embedded.id().into(), extra.id().into()];
+    let runtime = Runtime::new(store);
+    let created = runtime
+        .create_session(&session, None, ProviderConfig::default())
+        .await
+        .unwrap();
+    let plan = runtime.inspect(&created.id, "The harbor.").await.unwrap();
+    for text in ["The tide rises.", "The harbor closes."] {
+        assert_eq!(plan.sections.iter().filter(|s| s.text == text).count(), 1);
+    }
+}
+
+#[tokio::test]
 async fn revisions_pin_books_in_requests_replay_and_exports_after_restart() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("sessions.sqlite3");
@@ -352,6 +395,12 @@ fn version_four_database_migration_retains_cards_and_adds_worldbooks() {
     let path = directory.path().join("sessions.sqlite3");
     let store = SqliteStore::open(&path).unwrap();
     let session = target(&store, vec![]);
+    let mut document = store.card(&session.character_id).unwrap().document;
+    document["data"]["character_book"] =
+        json!({"entries":[{"content":"The tide rises.", "constant":true}]});
+    store
+        .save_card(&Card::import(&serde_json::to_vec(&document).unwrap()).unwrap())
+        .unwrap();
     drop(store);
     let connection = rusqlite::Connection::open(&path).unwrap();
     connection
@@ -360,6 +409,7 @@ fn version_four_database_migration_retains_cards_and_adds_worldbooks() {
     drop(connection);
     let store = SqliteStore::open(&path).unwrap();
     store.card(&session.character_id).unwrap();
+    assert_eq!(store.list("worldbook").unwrap().len(), 1);
     let book = book("The harbor.");
     store.save_worldbook(&book).unwrap();
     assert_eq!(store.worldbook(book.id()).unwrap().id(), book.id());
@@ -369,7 +419,7 @@ fn version_four_database_migration_retains_cards_and_adds_worldbooks() {
         connection
             .pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
             .unwrap(),
-        5
+        6
     );
 }
 

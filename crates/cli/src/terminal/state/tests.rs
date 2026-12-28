@@ -17,7 +17,7 @@ fn slash_input_opens_controls_without_creating_a_conversation() {
     let mut ui = Ui::open(directory.path().into()).unwrap();
     key(&mut ui, "/setup");
     assert!(
-        matches!(ui.overlay, Some(Overlay::Menu { ref title, ref items, .. }) if title == "Model providers · 0 connected" && items.len() == 5)
+        matches!(ui.overlay, Some(Overlay::Menu { ref title, ref items, .. }) if title == "Model providers · 0 connected" && items.len() == 6)
     );
     ui.key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE))
         .unwrap();
@@ -327,6 +327,7 @@ fn setup_checks_the_key_against_the_selected_provider() {
         ("sk-or-v1-abc", "openrouter"),
         ("sk-ant-api03-abc", "anthropic"),
         ("AIzaSyabc", "gemini"),
+        ("ou-test", "openuncensored"),
         ("sk-proj-abc", "openai"),
     ] {
         assert_eq!(connection(vendor, key, "").unwrap(), (vendor, Some(key)));

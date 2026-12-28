@@ -58,7 +58,37 @@ impl IntoResponse for ApiError {
         if e.message.contains("toml") || e.message.contains("TOML") || e.message.contains('\n') {
             e.message = "The server could not read the settings. Check the configuration.".into();
         }
-        (status, Json(e)).into_response()
+        let mut body = json!(e);
+        if let Some(source) = std::error::Error::source(&e)
+            .and_then(|cause| cause.downcast_ref::<Arc<dyn std::error::Error + Send + Sync>>())
+            .and_then(|cause| cause.downcast_ref::<serde_json::Error>())
+        {
+            // A parser error can contain input values. Report only the category and location.
+            let reason = match source.classify() {
+                serde_json::error::Category::Eof => "The JSON ends before the value is complete.",
+                serde_json::error::Category::Syntax => "The JSON syntax is invalid.",
+                serde_json::error::Category::Data => "A field is missing or has the wrong type.",
+                serde_json::error::Category::Io => "The server could not read the JSON.",
+            };
+            let problem = source.to_string();
+            body["detail"] = if let Some(field) = problem
+                .strip_prefix("missing field `")
+                .and_then(|rest| rest.split_once('`'))
+                .map(|(field, _)| field)
+                .filter(|name| name.bytes().all(|c| c.is_ascii_lowercase() || c == b'_'))
+            {
+                json!(format!("The request requires the field {field}."))
+            } else if source.line() > 0 {
+                json!(format!(
+                    "{reason} Check line {}, column {}.",
+                    source.line(),
+                    source.column()
+                ))
+            } else {
+                json!(reason)
+            };
+        }
+        (status, Json(body)).into_response()
     }
 }
 fn stale() -> Error {
@@ -189,7 +219,14 @@ async fn guard(State(s): State<Shared>, mut req: Request, next: Next) -> Respons
             .get(header::CONTENT_TYPE)
             .is_some_and(|h| h.as_bytes().starts_with(b"text/plain"))
     {
-        response = (response.status(), Json(invalid())).into_response();
+        let reason = match response.status() {
+            StatusCode::PAYLOAD_TOO_LARGE => "The upload exceeds the size limit.",
+            StatusCode::UNSUPPORTED_MEDIA_TYPE => "The server requires JSON.",
+            StatusCode::BAD_REQUEST => "The server could not parse the request.",
+            StatusCode::UNPROCESSABLE_ENTITY => "A field is missing or has the wrong type.",
+            _ => "The server cannot process this request.",
+        };
+        response = (response.status(), Json(Error::new("invalid_input", reason))).into_response();
     }
     let h = response.headers_mut();
     h.insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
@@ -313,8 +350,9 @@ async fn page(
 async fn command(
     State(s): State<Shared>,
     Extension(Local(local)): Extension<Local>,
-    Json(req): Json<protocol::Request>,
+    Json(body): Json<Value>,
 ) -> Result<Json<Value>> {
+    let req = serde_json::from_value(body)?;
     settings::check(&req, local)?;
     let token = s.shutdown.child_token();
     let guard = token.clone().drop_guard();

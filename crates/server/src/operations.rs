@@ -335,6 +335,16 @@ pub(crate) async fn execute(
             ));
         }
         Command::Card { command } => match command {
+            CardCommand::Remove { character } => {
+                server.store.replace_card(&character, None)?;
+                output.write(&json!({"removed":character}))?;
+            }
+            CardCommand::Update { character, .. } => {
+                let card = app.store.card(&character)?;
+                let edited = Card::import(&edited_bytes(&card, &bytes()?)?)?;
+                server.store.replace_card(&character, Some(&edited))?;
+                output.write(&inspect_card(&edited))?;
+            }
             CardCommand::Import { .. } => {
                 let card = runtime.import_card(bytes()?).await?;
                 output.write(&inspect_card(&card))?;
@@ -375,10 +385,7 @@ pub(crate) async fn execute(
             } => {
                 let card = app.store.card(&character)?;
                 let bytes = if upload.is_some() {
-                    let update: Value = serde_json::from_slice(&bytes()?)?;
-                    let mut document = card.document.clone();
-                    merge_patch(&mut document, &update);
-                    card.export_edited(&document)?
+                    edited_bytes(&card, &bytes()?)?
                 } else if normalized {
                     serde_json::to_vec_pretty(&card.document)?
                 } else {
@@ -674,6 +681,7 @@ pub(crate) async fn execute(
                 .map(ProviderKind::capabilities),
             )?,
             ConfigCommand::Provider {
+                test,
                 name,
                 kind,
                 model,
@@ -685,22 +693,29 @@ pub(crate) async fn execute(
                 routing,
                 merge_system_messages,
             } => {
+                let endpoint = if kind == "openuncensored" {
+                    Some(rustytavern::provider::catalog::OPENUNCENSORED.to_owned())
+                } else {
+                    endpoint
+                };
                 let kind = match kind.as_str() {
                     "openrouter" => ProviderKind::OpenRouter,
                     "openai" => ProviderKind::OpenAi,
                     "anthropic" => ProviderKind::Anthropic,
                     "gemini" => ProviderKind::Gemini,
-                    "custom" => ProviderKind::Custom,
+                    "custom" | "openuncensored" => ProviderKind::Custom,
                     _ => return Err(crate::invalid()),
                 };
-                if name.trim().is_empty()
-                    || model.trim().is_empty()
-                    || context_limit <= output_limit
-                    || output_limit == 0
-                {
+                if name.trim().is_empty() || (!test && model.trim().is_empty()) {
                     return Err(Error::new(
                         "configuration",
-                        "The provider name, model, and limits are invalid.",
+                        "Enter a profile name and select a model.",
+                    ));
+                }
+                if context_limit <= output_limit || output_limit == 0 {
+                    return Err(Error::new(
+                        "configuration",
+                        "The output limit must be positive and below the context limit.",
                     ));
                 }
                 let config = ProviderConfig {
@@ -732,7 +747,44 @@ pub(crate) async fn execute(
                         "A new endpoint requires a new key or a new profile.",
                     ));
                 }
+                if config.endpoint.as_deref()
+                    == Some(rustytavern::provider::catalog::OPENUNCENSORED)
+                    && api_key
+                        .as_ref()
+                        .or_else(|| app.config.providers.get(&name)?.api_key.as_ref())
+                        .is_none_or(|key| key.trim().is_empty())
+                {
+                    return Err(Error::new(
+                        "configuration",
+                        "Enter an OpenUncensored API key.",
+                    ));
+                }
                 app.config.set_provider(&name, config, api_key);
+                if test {
+                    let mut config = app.config.provider(&name)?;
+                    if kind != ProviderKind::Custom && config.api_key_env.is_none() {
+                        return Err(Error::new(
+                            "configuration",
+                            "Enter an API key to test this provider.",
+                        ));
+                    }
+                    config.timeout_seconds = config.timeout_seconds.min(20);
+                    let endpoint = config
+                        .endpoint
+                        .as_deref()
+                        .filter(|_| kind == ProviderKind::Custom)
+                        .map(|url| url.trim_end_matches('/').trim_end_matches("/chat"));
+                    let catalog = rustytavern::provider::catalog::fetch(
+                        &config,
+                        endpoint,
+                        &app.credentials(),
+                        cancellation,
+                    )
+                    .await?;
+                    let ids = catalog.models.into_iter().map(|m| m.id).collect::<Vec<_>>();
+                    output.write(&json!({"models":ids}))?;
+                    return Ok(output);
+                }
                 if app.config.default_provider.is_none() {
                     app.config.default_provider = Some(name.clone())
                 }
@@ -773,6 +825,11 @@ pub(crate) async fn execute(
 
 fn inspect_card(card: &Card) -> Value {
     json!({"id":card.id,"source_hash":card.source_hash,"format":card.format,"selected_envelope":card.selected_envelope,"conflicting_envelopes":card.conflicting_envelopes,"document":card.document,"diagnostics":card.diagnostics,"provenance":card.provenance,"decoder":card.decoder})
+}
+fn edited_bytes(card: &Card, patch: &[u8]) -> Result<Vec<u8>> {
+    let mut document = card.document.clone();
+    merge_patch(&mut document, &serde_json::from_slice(patch)?);
+    card.export_edited(&document)
 }
 fn merge_patch(target: &mut Value, patch: &Value) {
     if let Some(object) = patch.as_object() {

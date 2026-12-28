@@ -102,3 +102,29 @@ fn an_unknown_setting_or_extension_field_fails() {
         );
     }
 }
+
+#[test]
+fn openuncensored_uses_chat_completions_at_the_versioned_api_root() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path().join("config.toml");
+    std::fs::write(
+        &path,
+        r#"
+[providers.OpenUncensored]
+kind = "openai"
+endpoint = "https://api.openuncensored.com"
+model = "deepseek"
+"#,
+    )
+    .unwrap();
+    let config = Configuration::load(&path)
+        .unwrap()
+        .provider("OpenUncensored")
+        .unwrap();
+    assert_eq!(config.kind, rustytavern::provider::ProviderKind::Custom);
+    assert_eq!(
+        config.endpoint.as_deref(),
+        Some("https://api.openuncensored.com/v1")
+    );
+    assert_eq!(config.model, "deepseek");
+}

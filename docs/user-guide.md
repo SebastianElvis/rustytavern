@@ -278,7 +278,20 @@ The `--normalized` option exports card JSON. The `--patch PATH` option applies a
 The `card asset CHARACTER_ID --uri URI --output PATH` command writes one embedded CHARX asset. The command requires an exact `embeded://` URI.
 The command validates the asset before it creates the output file.
 
+Use `card update CHARACTER_ID --patch PATH` to apply a JSON merge patch to the card document.
+For example, `{"data":{"name":"Mira"}}` changes the name.
+The command returns the new card ID. Existing chats keep their previous revision.
+Use `card remove CHARACTER_ID` to remove a card from the library.
+The store deletes the card if no chat or generation uses it. A new import restores a hidden card.
+
 ### Provider profiles
+
+Add `--test` to `config provider` to check the connection and list model IDs without saving changes.
+The test needs no model ID. It sends no chat message.
+Use `--kind openuncensored` for the [OpenUncensored API](https://openuncensored.com/docs).
+The profile uses the custom Chat Completions protocol at `https://api.openuncensored.com/v1`.
+The catalog checks the key through `/credits` and requests available models.
+The loader also recognizes the bare API host in older OpenAI and custom profiles.
 
 The `config provider` command writes one named profile. The `--api-key KEY` option stores the key in `config.toml`.
 The profile stores a provider kind, model ID, endpoint, API key, context limit, and output limit. A custom provider requires an explicit endpoint: the API root or the full `/chat/completions` URL. Rig adds `/chat/completions` to an API root. An endpoint must not have a query string.
@@ -502,6 +515,13 @@ The library imports portable character books, `lorebook_v3` envelopes, and nativ
 The store uses the full SHA-256 hash of those bytes as the archive ID. A changed file creates a new ID.
 The store does not replace an existing archive.
 
+The SQLite store saves the character book when you import a card.
+The store also imports compatible JSON worldbooks from CHARX archives.
+The store uses compact JSON for the character book. It retains the original bytes of separate files.
+The database upgrade adds books from existing cards to the library.
+The prompt uses the character book once, even when you also select its library copy.
+Select any additional books that you want the chat to use.
+
 ### Terminal controls
 
 The `/worldbook` menu provides import, export, Add, and Remove actions. Each binding action appends a configuration revision.
@@ -575,7 +595,7 @@ The library owns native serialization and validation. The CLI reads arguments an
 
 | Record | Version | Authority |
 | --- | --- | --- |
-| SQLite database | `5` | The database stores the marker in `PRAGMA user_version`. |
+| SQLite database | `6` | The database stores the marker in `PRAGMA user_version`. |
 | Application configuration | None | `config.toml` has no version field. An unknown setting is an error. |
 | Runtime input snapshot | `2` | Each generation stores an immutable snapshot. |
 | Enrichment progress | `1` | Each generation stores its saved hook results. |
@@ -659,7 +679,8 @@ A repeated acceptance returns the existing message with a current session versio
 
 ### Database migration and credentials
 
-The store creates schema 5 and upgrades versions 1 through 4 atomically. The upgrade retains rows and adds the worldbook archive table.
+The store creates schema 6 and upgrades versions 1 through 5 in one transaction.
+The upgrade adds the removed card index and updates card diagnostics. It preserves original card bytes.
 Decoder defaults supply absent enrichment and acceptance fields. Legacy sessions require explicit configuration before generation.
 A failed upgrade rolls back. A future marker blocks writes.
 Sessions and snapshots store credential references only. The provider resolves credential values during dispatch.

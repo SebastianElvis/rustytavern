@@ -4,11 +4,16 @@ import { createServer } from "node:http"
 import { mkdtempSync, readFileSync, rmSync, mkdirSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
-test.use({ channel: process.env.CHROME_CHANNEL, viewport: { width: 1440, height: 900 } })
+test.use({
+  channel: process.env.CHROME_CHANNEL,
+  viewport: { width: 1440, height: 900 },
+})
 test("The CLI and the browser share a persistent chat", async ({ page }) => {
   const home = mkdtempSync(join(tmpdir(), "tavern-"))
   const cli = (...args: string[]) =>
-    execFileSync("../target/debug/rustytavern-cli", ["--home", home, ...args], { encoding: "utf8" })
+    execFileSync("../target/debug/rustytavern-cli", ["--home", home, ...args], {
+      encoding: "utf8",
+    })
   const descriptor = () => JSON.parse(readFileSync(join(home, ".rustytavern-server.json"), "utf8"))
   const skill = join(home, "skills", "charts")
   mkdirSync(skill, { recursive: true })
@@ -17,14 +22,25 @@ test("The CLI and the browser share a persistent chat", async ({ page }) => {
     "---\nname: charts\ndescription: Read a sea chart.\n---\nCheck the depth at low tide.",
   )
   let turn = 0
+  const catalogs: string[] = []
   const mock = createServer((req, res) => {
     req.resume()
     if (req.method === "GET") {
+      catalogs.push(req.url!)
+      if (req.url === "/bad/models") {
+        res.writeHead(401).end()
+        return
+      }
       res.writeHead(200, { "Content-Type": "application/json" })
       res.end(
         JSON.stringify({
           object: "list",
-          data: [{ id: "Harbor", object: "model", created: 1, owned_by: "local" }],
+          data: ["Harbor", "Beacon"].map((id) => ({
+            id,
+            object: "model",
+            created: 1,
+            owned_by: "local",
+          })),
         }),
       )
       return
@@ -34,40 +50,29 @@ test("The CLI and the browser share a persistent chat", async ({ page }) => {
       "data: " + JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] }) + "\n\n"
     turn++
     if (turn === 2) {
-      res.end(
-        delta(
-          {
-            tool_calls: [
-              {
-                index: 0,
-                id: "map",
-                type: "function",
-                function: { name: "read_skill", arguments: JSON.stringify({ name: "charts" }) },
-              },
-            ],
-          },
-          null,
-        ) +
-          delta({}, "tool_calls") +
-          "data: [DONE]\n\n",
-      )
+      const tool = { name: "read_skill", arguments: JSON.stringify({ name: "charts" }) }
+      const tool_calls = [{ index: 0, id: "map", type: "function", function: tool }]
+      res.end(delta({ tool_calls }, null) + delta({}, "tool_calls") + "data: [DONE]\n\n")
       return
     }
     if (turn === 3) {
       res.end(delta({ content: "The channel runs east." }, "stop") + "data: [DONE]\n\n")
       return
     }
-    if (turn === 4) {
-      res.write(delta({ content: "An unfinished reply" }, null))
+    if (turn === 5) {
+      res.end(delta({ content: "The lamp flickers." }, "stop") + "data: [DONE]\n\n")
       return
     }
-    const answer =
+    if (turn === 4) {
+      const content =
+        '==An unfinished reply==\n\n"Here."*She points east.*\n\n**Route**\n\n```js\nconst route = 1\n```'
+      res.write(delta({ content }, null))
+      return
+    }
+    const content =
       "*She lowers the lantern. A line of wet footprints leads to the water.*\n\n“Look at the tide marks on that door. Someone came in from the sea.”"
-    res.end(
-      "data: " +
-        JSON.stringify({ choices: [{ index: 0, delta: { content: answer }, finish_reason: "stop" }] }) +
-        "\n\ndata: [DONE]\n\n",
-    )
+    for (let i = 0; i < 80; i++) res.write(delta({ reasoning_content: i + " " }, null))
+    res.end(delta({ content }, "stop") + "data: [DONE]\n\n")
   })
   await new Promise<void>((resolve) => mock.listen(0, "127.0.0.1", resolve))
   const button = (name: string) => page.getByRole("button", { name, exact: true })
@@ -76,7 +81,10 @@ test("The CLI and the browser share a persistent chat", async ({ page }) => {
     if (process.env.CAPTURE) {
       mkdirSync("../.impeccable/review", { recursive: true })
       await page.mouse.move(0, 0)
-      await page.screenshot({ path: "../.impeccable/review/" + name + ".png", fullPage: true })
+      await page.screenshot({
+        path: "../.impeccable/review/" + name + ".png",
+        fullPage: true,
+      })
     }
   }
   const errors: string[] = []
@@ -88,24 +96,68 @@ test("The CLI and the browser share a persistent chat", async ({ page }) => {
     const link = await fetch(url + "control/web", {
       method: "POST",
       body: "{}",
-      headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer " + token,
+      },
     })
     const fragment = (await link.json()).url
     await page.goto(fragment)
     await expect(button("Connect provider")).toBeVisible()
     expect(page.url().includes("#")).toBe(false)
     await capture("empty")
+    await expect(button("App settings")).toHaveCount(1)
+    await expect(button("Chat settings")).toBeDisabled()
+    await button("Models").click()
+    await expect(page.getByRole("heading", { name: "Models" })).toBeVisible()
+    await button("Close panel").click()
     await button("Connect provider").click()
+    await page.getByRole("combobox", { name: "Provider type" }).selectOption("openuncensored")
+    await expect(page.getByText("https://api.openuncensored.com/v1")).toBeVisible()
     await page.getByRole("combobox", { name: "Provider type" }).selectOption("custom")
-    await field("Endpoint").fill(
-      "http://127.0.0.1:" + (mock.address() as { port: number }).port + "/chat",
+    const root = "http://127.0.0.1:" + (mock.address() as { port: number }).port
+    await field("Endpoint").fill(root + "/bad/chat/completions")
+    await button("Test connection").click()
+    await expect(page.getByText(/HTTP 401/)).toBeVisible()
+    await page.getByText("Show details").click()
+    await expect(page.getByText(/provider_auth/)).toBeVisible()
+    await expect(page.getByText(/The provider rejected/)).toBeVisible()
+    await capture("error-details")
+    await field("Endpoint").fill(root + "/chat")
+    await button("Test connection").click()
+    await expect(page.getByRole("combobox", { name: "Default model", exact: true })).toHaveValue(
+      "Harbor",
     )
-    await field("Default model").fill("Harbor")
+    expect(catalogs).toEqual(["/bad/models", "/models"])
+    expect(turn).toBe(0)
+    expect(JSON.parse(cli("config", "show")).providers ?? {}).toEqual({})
+    await capture("profile")
+    await page.setViewportSize({ width: 390, height: 844 })
+    const picker = page.getByRole("combobox", {
+      name: "Default model",
+      exact: true,
+    })
+    await picker.fill("unknown")
+    await expect(page.getByText("No model matches your search.")).toBeVisible()
+    await picker.press("Escape")
+    await expect(picker).toHaveValue("Harbor")
+    await picker.click()
+    await capture("profile-small")
+    await page.getByRole("option", { name: "Harbor" }).click()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.getByText("Limits and generation options").click()
+    await page.getByRole("textbox", { name: "Sampling, reasoning and cache (JSON)" }).fill("{")
+    await button("Save provider").click()
+    await page.getByText("Show details").click()
+    await expect(page.getByText(/Check line 1, column/)).toBeVisible()
+    await page.getByRole("textbox", { name: "Sampling, reasoning and cache (JSON)" }).fill("{}")
     await button("Save provider").click()
     await button("Try Mira, the lighthouse keeper").click()
     await field("Your name").fill("Rowan")
     await field("Description").fill("Rowan draws charts of the coast.")
     await button("Create persona").last().click()
+    await expect(page.getByRole("combobox", { name: "Model", exact: true })).toHaveValue("Harbor")
+    await expect(page.getByText("2 advertised models")).toBeVisible()
     await button("Start chat").click()
     await field("Message").fill("I thought the tower was empty. Who has the key?")
     const submitted = page.waitForResponse(
@@ -114,6 +166,12 @@ test("The CLI and the browser share a persistent chat", async ({ page }) => {
     await button("Send").click()
     await expect(page.getByText(/She lowers the lantern/)).toBeVisible()
     await expect(button("Regenerate")).toBeVisible()
+    await expect(button("Continue")).toBeEnabled()
+    const activity = page.locator(".activity")
+    await expect(activity.locator("summary")).toHaveText("Activity · 1 step")
+    await activity.locator("summary").click()
+    await expect(activity.locator("small")).toHaveText("80 updates received")
+    await expect(activity.locator("pre")).toHaveText(/^Thinking · 0 1 .*78 79 /)
     const list = JSON.parse(cli("session", "list"))
     expect(list).toHaveLength(1)
     expect(descriptor().port).toBe(port)
@@ -122,14 +180,19 @@ test("The CLI and the browser share a persistent chat", async ({ page }) => {
     const resend = async (data: unknown) =>
       page.request.post(url + "commands", {
         data,
-        headers: { Authorization: submission.request().headers().authorization },
+        headers: {
+          Authorization: submission.request().headers().authorization,
+        },
       })
     const duplicate = await resend(body)
     expect((await duplicate.json()).generation_id).toBe((await submission.json()).generation_id)
     expect(turn).toBe(1)
     const stale = await resend({
       ...body,
-      command: { op: "session", command: { op: "rename", session: list[0].id, title: "Incorrect" } },
+      command: {
+        op: "session",
+        command: { op: "rename", session: list[0].id, title: "Incorrect" },
+      },
     })
     expect(stale.status()).toBe(409)
     cli("session", "rename", list[0].id, "The lighthouse")
@@ -150,9 +213,23 @@ test("The CLI and the browser share a persistent chat", async ({ page }) => {
     await expect(button("Library")).toBeVisible()
     await page.keyboard.press("Escape")
     await page.setViewportSize({ width: 1440, height: 900 })
+    await button("Models").click()
+    await expect(page.getByText("2 advertised models")).toBeVisible()
+    await expect(button("Save defaults")).toBeVisible()
+    const model = page.getByRole("combobox", { name: "Model", exact: true })
+    await model.fill("bea")
+    await expect(page.getByRole("listbox").getByRole("option")).toHaveText(["Beacon"])
+    await capture("search")
+    await model.press("Enter")
+    await expect(model).toHaveValue("Beacon")
+    await capture("models")
+    await button("Save defaults").click()
+    await expect(button("Close panel")).toHaveCount(0)
+    expect(JSON.parse(cli("config", "show")).providers.custom.model).toBe("Beacon")
     await button("Harbor").click()
+    await expect(page.getByText("2 advertised models")).toBeVisible()
     await button("Discover models").click()
-    await expect(page.getByText("1 advertised model")).toBeVisible()
+    await expect(page.getByText("2 advertised models")).toBeVisible()
     await button("Close panel").click()
     await button("Tools").click()
     await page.getByRole("button", { name: /Tool approval/ }).click()
@@ -167,16 +244,26 @@ test("The CLI and the browser share a persistent chat", async ({ page }) => {
     await capture("approval")
     await button("Allow once").click()
     await expect(page.getByText("The channel runs east.", { exact: true })).toBeVisible()
+    await expect(activity.locator("summary")).toHaveText("Activity · 1 step")
+    await expect(activity.locator("small")).toHaveText("2 updates received")
+    await expect(activity.locator("pre")).toContainText("Check the depth at low tide.")
     await button("Previous alternative").click()
     await expect(page.getByText(/She lowers the lantern/)).toBeVisible()
     await button("Next alternative").click()
     await expect(page.getByText("The channel runs east.", { exact: true })).toBeVisible()
     await field("Message").fill("Where do we go next?")
     await button("Send").click()
-    await expect(page.getByText("An unfinished reply")).toBeVisible()
+    await expect(page.locator("article mark")).toHaveText("An unfinished reply")
+    await expect(page.locator("article .hljs-keyword")).toHaveText("const")
+    await expect(page.locator("article").last().locator(".dialogue")).toHaveText('"Here."')
+    await expect(page.locator("article").last().locator("em")).toHaveText("She points east.")
+    await capture("live")
     await button("Stop").click()
+    await expect(page.locator(".permission mark")).toHaveText("An unfinished reply")
+    await expect(button("Continue")).toHaveCount(0)
     await button("Keep partial reply").click()
     await expect(button("Keep partial reply")).toHaveCount(0)
+    await expect(page.locator("article mark")).toHaveText("An unfinished reply")
     await button("More actions").click()
     await button("Export").click()
     const download = page.waitForEvent("download")
@@ -184,7 +271,7 @@ test("The CLI and the browser share a persistent chat", async ({ page }) => {
     const saved = JSON.parse(readFileSync(await (await download).path(), "utf8"))
     expect(JSON.stringify(saved)).toContain("An unfinished reply")
     await button("Close panel").click()
-    await button("Settings").click()
+    await button("App settings").click()
     await button("Manage tools").click()
     await button("Add MCP server").click()
     await field("Server name").fill("echo")
@@ -207,6 +294,75 @@ test("The CLI and the browser share a persistent chat", async ({ page }) => {
     await button("Test connection").click()
     await expect(page.getByText(/echo__say/)).toBeVisible()
     expect(turn).toBe(4)
+    await button("Close panel").click()
+    await button("Characters").click()
+    await page.getByRole("button", { name: /^Mira/ }).first().click()
+    await button("Edit character").click()
+    await expect(field("Character name")).toHaveValue("Mira")
+    await field("Character name").fill("Mira II")
+    await page
+      .getByRole("textbox", { name: "Description", exact: true })
+      .fill("# Lighthouse\n## Appearance\n- **Coat:** Yellow\n- **Hat:** Blue")
+    await capture("edit")
+    await button("Save changes").click()
+    await expect(button("Close panel")).toHaveCount(0)
+    const updated = JSON.parse(cli("card", "list", "--json"))
+    expect(updated).toHaveLength(1)
+    expect(updated[0].document.data.name).toBe("Mira II")
+    expect(updated[0].id).not.toEqual(list[0].character_id)
+    await button("Characters").click()
+    await page.getByRole("button", { name: /^Mira II/ }).click()
+    await expect(page.getByRole("heading", { name: "Appearance" })).toBeVisible()
+    await expect(page.locator(".panel li strong")).toHaveText(["Coat:", "Hat:"])
+    await capture("markdown")
+    await button("Remove character").click()
+    await button("Cancel").click()
+    await button("Remove character").click()
+    await button("Confirm removal").click()
+    await expect(button("Close panel")).toHaveCount(0)
+    expect(JSON.parse(cli("card", "list", "--json"))).toEqual([])
+    expect(JSON.parse(cli("card", "inspect", list[0].character_id, "--json")).document.data.name).toBe(
+      "Mira",
+    )
+    await expect(page.getByText("An unfinished reply", { exact: true })).toBeVisible()
+    const card = updated[0].document
+    card.data.character_book = {
+      name: "Coastal waters",
+      entries: [{ keys: ["tide"], content: "The tide rises." }],
+    }
+    await button("Characters").click()
+    await page.getByRole("button", { name: /^Import character/ }).click()
+    await page.locator('input[type="file"]').setInputFiles({
+      name: "coast.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(card)),
+    })
+    await button("Preview").click()
+    await expect(page.getByRole("heading", { name: "Appearance" })).toBeVisible()
+    await button("Import character").click()
+    await expect(page.getByText("Mira II includes 1 entry from Coastal waters.")).toBeVisible()
+    await button("Start chat").click()
+    await expect(button("Continue")).toBeEnabled()
+    await field("Message").fill("Hi")
+    await expect(button("Send")).toBeEnabled()
+    await field("Message").fill("  ")
+    await field("Message").press("Enter")
+    await button("Continue").click()
+    await expect(button("Previous alternative")).toBeEnabled()
+    await expect(page.locator("article")).toHaveCount(1)
+    await expect(page.locator("article")).toContainText("The lamp flickers.")
+    await button("Previous alternative").click()
+    await expect(page.locator("article")).not.toContainText("The lamp flickers.")
+    expect(turn).toBe(5)
+    await button("Chat settings").click()
+    await page.getByRole("button", { name: /^Worldbooks/ }).click()
+    await expect(field("Use Coastal waters")).toBeChecked()
+    await expect(field("Use Coastal waters")).toBeDisabled()
+    await capture("books")
+    await button("Close panel").click()
+    await button("Library").click()
+    await page.getByRole("button", { name: /^Worldbook library/ }).click()
+    await expect(page.getByRole("button", { name: /Coastal waters.*1 entry/ })).toBeVisible()
     expect(errors).toEqual([])
   } finally {
     mock.close()

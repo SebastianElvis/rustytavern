@@ -146,7 +146,7 @@ pub async fn execute(home: &std::path::Path, mut command: Command) -> Result<Val
             }
         }
         Command::Card {
-            command: CardCommand::Import { path, .. },
+            command: CardCommand::Import { path, .. } | CardCommand::Update { patch: path, .. },
         }
         | Command::Config {
             command: ConfigCommand::Preset { path },

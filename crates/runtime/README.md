@@ -7,6 +7,7 @@ The crate runs durable character generations with the [Rig](https://crates.io/cr
 - The crate root exports `Runtime`, `GenerationHandle`, `CompiledRequest`, and runtime events.
 - The `agent` module exports `AgentDriver` and the `AgentTool` contract. The `driver` module exports `ConversationDriver` and `AgentEvent`.
 - The `provider` module exports provider contracts, prepared requests, Rig model construction, the model catalog, and Rig error mapping.
+- The OpenUncensored catalog checks the key through the credits route. It lists available models.
 - The `source` module exports public artifact fetching and the Chub and RisuRealm adapters.
 - The `plugin` module exports `RuntimePlugin`, `PluginContext`, `PluginRegistry`, and prompt hooks. The `plugin::process` module hosts external card sources.
 - The `phases` module defines the prompt hook phases.

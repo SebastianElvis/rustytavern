@@ -324,6 +324,7 @@ impl Ui {
                 (
                     Command::Config {
                         command: ConfigCommand::Provider {
+                            test: false,
                             name: kind.into(),
                             kind: kind.into(),
                             model: if old.model.is_empty() {
@@ -362,6 +363,7 @@ impl Ui {
                 (
                     Command::Config {
                         command: ConfigCommand::Provider {
+                            test: false,
                             name: values[0].clone(),
                             kind: values[1].clone(),
                             model: values[2].clone(),
@@ -693,6 +695,7 @@ fn portrait(card: &rustytavern::card::Card) -> Option<image::DynamicImage> {
 
 const DEFAULT_MODELS: &[(&str, &str)] = &[
     ("openrouter", "openrouter/auto"),
+    ("openuncensored", "deepseek"),
     ("openai", "gpt-5"),
     ("anthropic", "claude-sonnet-4-5"),
     ("gemini", "gemini-2.5-flash"),
@@ -717,6 +720,12 @@ pub(super) const VENDORS: &[(&str, &str, &str, &str)] = &[
         "AIza",
         "Google Gemini",
         "aistudio.google.com/apikey",
+    ),
+    (
+        "openuncensored",
+        "ou-",
+        "OpenUncensored",
+        "openuncensored.com/credits",
     ),
     (
         "openai",

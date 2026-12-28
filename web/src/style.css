@@ -376,9 +376,49 @@ article:hover .msg-menu,
 .prose p + p {
   margin-top: 9px;
 }
-.prose p,
-.live {
+.prose p {
   white-space: pre-wrap;
+}
+.prose mark {
+  background: #ffe29d;
+  color: inherit;
+  border-radius: 3px;
+}
+.prose :not(pre) > code {
+  background: #efe3d6;
+  padding: 0.12em 0.32em;
+  border-radius: 4px;
+  color: var(--clay);
+}
+.prose .hljs-keyword,
+.prose .hljs-literal,
+.prose .hljs-number {
+  color: #853850;
+}
+.prose .hljs-string,
+.prose .hljs-attr {
+  color: #346044;
+}
+.prose .hljs-title,
+.prose .hljs-built_in {
+  color: #355681;
+}
+.prose .hljs-comment {
+  color: #6a5b51;
+  font-style: italic;
+}
+.prose table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+  margin-block: 0.7em;
+}
+.prose :is(td, th) {
+  padding: 0.3em 0.6em;
+  border: 1px solid var(--line);
+}
+.prose .dialogue {
+  color: #844329;
 }
 .prose em {
   color: #705f54;
@@ -447,7 +487,6 @@ article:hover .msg-menu,
   z-index: 2;
 }
 .slash,
-.models,
 .permission,
 .alert,
 .activity {
@@ -562,6 +601,56 @@ article:hover .msg-menu,
   margin-top: 6px;
   font-weight: 400;
 }
+.panel .prose {
+  font: inherit;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.prose :is(h1, h2, h3, h4, h5, h6) {
+  margin: 1em 0 0.4em;
+}
+.panel .prose h2 {
+  font-size: 18px;
+}
+.prose :is(ul, ol) {
+  padding-left: 1.3em;
+  margin: 0.5em 0;
+}
+.prose li + li {
+  margin-top: 6px;
+}
+.model-picker label {
+  position: relative;
+}
+.model-picker input {
+  padding-right: 34px;
+}
+.model-picker svg {
+  position: absolute;
+  bottom: 13px;
+  right: 11px;
+  pointer-events: none;
+}
+#model-options {
+  margin-top: 4px;
+  padding: 4px;
+  max-height: min(32vh, 260px);
+  overflow: auto;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+#model-options > * {
+  display: block;
+  width: 100%;
+  padding: 9px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+#model-options [aria-selected="true"] {
+  background: #f2e1cf;
+  color: var(--clay);
+}
 .panel details label {
   margin: 12px 0;
 }
@@ -606,9 +695,13 @@ article:hover .msg-menu,
 .panel .alert {
   margin: 10px;
 }
-.models button {
-  text-align: left;
-  display: block;
+.alert > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.alert details {
+  font-size: 14px;
 }
 .sr {
   position: absolute;

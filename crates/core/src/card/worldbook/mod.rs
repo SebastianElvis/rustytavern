@@ -52,6 +52,7 @@ pub enum EntryId {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct BookEntry {
+    #[serde(default)]
     pub keys: Vec<String>,
     pub content: String,
     #[serde(default)]
@@ -167,6 +168,11 @@ pub struct WorldBook {
     document: Value,
 }
 impl WorldBook {
+    pub fn embedded(data: &Value) -> Option<Self> {
+        let book = data.get("character_book")?;
+        book["entries"].as_array()?;
+        Self::import(&serde_json::to_vec(book).ok()?).ok()
+    }
     pub fn import(bytes: &[u8]) -> Result<Self> {
         let document = crate::card::character::read_json(bytes)?;
         WorldBookDocument::try_from(document.clone())?;

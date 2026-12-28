@@ -7,4 +7,5 @@ CREATE TABLE IF NOT EXISTS generations(id TEXT PRIMARY KEY, session_id TEXT NOT 
 CREATE TABLE IF NOT EXISTS plugin_state(namespace TEXT NOT NULL, key TEXT NOT NULL, revision INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(namespace,key,revision));
 CREATE INDEX IF NOT EXISTS message_session ON messages(session_id,seq);
 CREATE INDEX IF NOT EXISTS generation_session ON generations(session_id);
-PRAGMA user_version=5;
+CREATE TABLE IF NOT EXISTS removed_cards(id TEXT PRIMARY KEY REFERENCES cards(id) ON DELETE CASCADE);
+PRAGMA user_version=6;

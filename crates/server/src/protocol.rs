@@ -137,6 +137,15 @@ pub enum WorldbookCommand {
 #[derive(Subcommand, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CardCommand {
+    /// Apply a JSON merge patch. Existing chats keep the previous revision.
+    Update {
+        character: String,
+        #[arg(long)]
+        #[serde(skip)]
+        patch: PathBuf,
+    },
+    /// Remove a character from the library. Existing chats keep their cards.
+    Remove { character: String },
     Import {
         #[serde(skip)]
         path: PathBuf,
@@ -429,10 +438,15 @@ pub enum ConfigCommand {
     Provider {
         #[arg(long)]
         name: String,
-        #[arg(long, value_parser=["openrouter","openai","anthropic","gemini","custom"])]
+        #[arg(long, value_parser=["openrouter","openai","anthropic","gemini","openuncensored","custom"])]
         kind: String,
-        #[arg(long)]
+        #[arg(long, default_value = "")]
+        #[serde(default)]
         model: String,
+        /// Test the connection and list models without saving the profile.
+        #[arg(long)]
+        #[serde(default)]
+        test: bool,
         #[arg(long)]
         endpoint: Option<String>,
         /// The command stores the key in config.toml.

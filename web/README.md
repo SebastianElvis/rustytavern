@@ -13,6 +13,16 @@ Run these commands from the repository root.
 Run `npm --prefix web run dev` to rebuild files when you edit them.
 Refresh the browser after a build. The daemon serves the static files and HTTP API on the same port.
 
+**Models** lists models for the selected provider. **Test connection** checks a draft profile.
+**App settings** controls defaults. **Chat settings** controls the open chat.
+**Characters** supports edits and removal. Existing chats keep their original cards.
+**Show details** expands an API error.
+The model field filters the list as you type.
+The app renders Markdown in card previews, descriptions, greetings and replies.
+The worldbook library shows the books that cards include.
+**Continue** extends a greeting or reply when the message box is empty.
+**Activity** counts steps. Expand **Activity** to see the update count.
+
 ## Tests
 
 The test creates a temporary home. It uses a local model fixture.

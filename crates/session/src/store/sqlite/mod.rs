@@ -34,7 +34,7 @@ impl SqliteStore {
         connection.busy_timeout(std::time::Duration::from_millis(1500))?;
         connection.pragma_update(None, "foreign_keys", "ON")?;
         let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version > 5 {
+        if version > 6 {
             return Err(Error::new(
                 "future_schema",
                 "The database requires a newer RustyTavern version.",
@@ -42,6 +42,16 @@ impl SqliteStore {
         }
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         transaction.execute_batch(include_str!("schema.sql"))?;
+        if version < 6 {
+            let mut query = transaction.prepare("SELECT payload FROM cards")?;
+            for row in query.query_map([], |row| row.get::<_, String>(0))? {
+                let card: Card = decode(row?)?;
+                let diagnostics = rustytavern_core::card::compatibility(&card.document);
+                transaction.execute("UPDATE cards SET payload=json_set(payload,'$.diagnostics',json(?2)) WHERE id=?1",
+                    params![card.id, encode(&diagnostics)?])?;
+                insert_card_books(&transaction, &card)?;
+            }
+        }
         transaction.commit()?;
         Ok(Self {
             connection: Mutex::new(connection).into(),
@@ -80,6 +90,49 @@ impl SqliteStore {
         .optional()?
         .map(decode)
         .transpose()
+    }
+    /// Chats and saved revisions keep their original card.
+    pub fn replace_card(&self, id: &str, replacement: Option<&Card>) -> Result<()> {
+        if let Some(card) = replacement {
+            card.validate()?;
+        }
+        let mut connection = self.lock()?;
+        let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if tx.execute(
+            "INSERT OR IGNORE INTO removed_cards SELECT id FROM cards WHERE id=?1",
+            [id],
+        )? == 0
+        {
+            return Err(absent());
+        }
+        tx.execute(
+            "DELETE FROM cards WHERE id=?1
+            AND NOT EXISTS(SELECT 1 FROM sessions WHERE json_extract(payload,'$.character_id')=?1
+                OR EXISTS(SELECT 1 FROM json_each(payload,'$.composition.session_configurations')
+                          WHERE json_extract(value,'$.character_id')=?1))
+            AND NOT EXISTS(SELECT 1 FROM generations WHERE json_extract(payload,'$.snapshot.character_id')=?1)",
+            [id],
+        )?;
+        if let Some(card) = replacement {
+            insert_card(&tx, card)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+    pub fn removed_cards(&self) -> Result<Vec<Value>> {
+        let connection = self.lock()?;
+        let mut query = connection.prepare(
+            "SELECT id,json_extract(payload,'$.document.data.name'),json_extract(payload,'$.format')
+             FROM cards JOIN removed_cards USING(id)",
+        )?;
+        let rows = query.query_map([], |row| {
+            Ok(json!({
+                "id":row.get::<_,String>(0)?,
+                "name":row.get::<_,String>(1)?,
+                "format":row.get::<_,String>(2)?
+            }))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
     pub fn recent(&self, offset: usize) -> Result<Vec<Value>> {
         let c = self.lock()?;
@@ -152,6 +205,30 @@ fn conflict() -> Error {
         "session_conflict",
         "The session changed or another writer owns it.",
     )
+}
+
+fn insert_book(connection: &Connection, book: &WorldBook) -> Result<()> {
+    connection.execute(
+        "INSERT OR IGNORE INTO worldbooks(id,payload) VALUES(?1,?2)",
+        params![book.id(), encode(book)?],
+    )?;
+    Ok(())
+}
+
+fn insert_card_books(connection: &Connection, card: &Card) -> Result<()> {
+    for book in card.worldbooks()? {
+        insert_book(connection, &book)?;
+    }
+    Ok(())
+}
+
+fn insert_card(connection: &Connection, card: &Card) -> Result<()> {
+    connection.execute(
+        "INSERT OR IGNORE INTO cards(id,payload) VALUES(?1,?2)",
+        params![card.id, encode(card)?],
+    )?;
+    connection.execute("DELETE FROM removed_cards WHERE id=?1", [&card.id])?;
+    insert_card_books(connection, card)
 }
 
 fn read_payload<T: DeserializeOwned>(connection: &Connection, table: &str, id: &str) -> Result<T> {
@@ -299,11 +376,7 @@ fn recover_expired(connection: &Connection, session: &str, now: i64) -> Result<u
 impl StoreBackend for SqliteStore {
     fn save_worldbook(&self, book: &WorldBook) -> Result<()> {
         book.validate()?;
-        self.lock()?.execute(
-            "INSERT OR IGNORE INTO worldbooks(id,payload) VALUES(?1,?2)",
-            params![book.id(), encode(book)?],
-        )?;
-        Ok(())
+        insert_book(&*self.lock()?, book)
     }
     fn worldbook(&self, id: &str) -> Result<WorldBook> {
         let book: WorldBook = read_payload(&*self.lock()?, "worldbooks", id)?;
@@ -312,10 +385,10 @@ impl StoreBackend for SqliteStore {
     }
     fn save_card(&self, card: &Card) -> Result<()> {
         card.validate()?;
-        self.lock()?.execute(
-            "INSERT OR IGNORE INTO cards(id,payload) VALUES(?1,?2)",
-            params![card.id, encode(card)?],
-        )?;
+        let mut connection = self.lock()?;
+        let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        insert_card(&tx, card)?;
+        tx.commit()?;
         Ok(())
     }
     fn card(&self, id: &str) -> Result<Card> {
@@ -342,8 +415,10 @@ impl StoreBackend for SqliteStore {
                 ));
             }
         }
-        let card = self.card(&session.character_id)?;
         let persona = self.persona(&session.persona_id)?;
+        let mut connection = self.lock()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let card = read_payload::<Card>(&transaction, "cards", &session.character_id)?;
         card.ensure_compatible(session.accept_reduced)?;
         let mut session = session.clone();
         session.id = if session.id.is_empty() {
@@ -353,8 +428,6 @@ impl StoreBackend for SqliteStore {
         };
         session.version = 0;
         let greeting = greeting.map(|text| expand(text, card.name(), &persona.name, None));
-        let mut connection = self.lock()?;
-        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         transaction.execute(
             "INSERT INTO sessions(id,payload,version,head) VALUES(?1,?2,0,NULL)",
             params![session.id, encode(&session)?],
@@ -934,9 +1007,6 @@ impl StoreBackend for SqliteStore {
         persona: Option<&str>,
         accept_reduced: bool,
     ) -> Result<Session> {
-        if let Some(card) = character {
-            self.card(card)?.ensure_compatible(accept_reduced)?;
-        }
         if let Some(persona) = persona {
             self.persona(persona)?;
         }
@@ -949,6 +1019,8 @@ impl StoreBackend for SqliteStore {
         }
         let mut session = read_session(&transaction, id)?;
         if let Some(character) = character {
+            read_payload::<Card>(&transaction, "cards", character)?
+                .ensure_compatible(accept_reduced)?;
             session.character_id = character.to_owned();
             session.accept_reduced = accept_reduced;
         }
@@ -1150,8 +1222,14 @@ impl StoreBackend for SqliteStore {
             }
         };
         let connection = self.lock()?;
-        let mut statement =
-            connection.prepare(&format!("SELECT payload FROM {table} ORDER BY rowid"))?;
+        let filter = if table == "cards" {
+            "WHERE id NOT IN removed_cards"
+        } else {
+            ""
+        };
+        let mut statement = connection.prepare(&format!(
+            "SELECT payload FROM {table} {filter} ORDER BY rowid"
+        ))?;
         let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
         let mut result = Vec::new();
         for row in rows {

@@ -1,6 +1,10 @@
 use super::*;
 use protocol::*;
-use rustytavern::{card::Card, plugins, runtime::policy::AgentPolicy};
+use rustytavern::{
+    card::{Card, WorldBook},
+    plugins,
+    runtime::policy::AgentPolicy,
+};
 
 pub fn redacted(app: &Application, local: bool) -> rustytavern::Result<Value> {
     if local {
@@ -42,12 +46,24 @@ pub fn check(req: &protocol::Request, local: bool) -> Result<()> {
         Command::Chat {
             idempotency_key: None,
             ..
-        } => return Err(invalid().into()),
+        } => {
+            return Err(Error::new(
+                "invalid_input",
+                "The chat request requires a submission ID.",
+            )
+            .into());
+        }
         Command::Chat { .. }
         | Command::Session { .. }
         | Command::Worldbook {
             command: WorldbookCommand::Bind { .. },
-        } if req.expected_version.is_none() => return Err(invalid().into()),
+        } if req.expected_version.is_none() => {
+            return Err(Error::new(
+                "invalid_input",
+                "Reload the chat to get its current version.",
+            )
+            .into());
+        }
         Command::Plugin {
             command:
                 PluginCommand::Enable { .. }
@@ -87,6 +103,7 @@ pub async fn bootstrap(State(s): State<Shared>, Query(f): Query<Filter>) -> Resu
             let d = &card["document"]["data"];
             *card = json!({
                 "id": card["id"], "name": d["name"], "description": d["description"],
+                "embedded_book": WorldBook::embedded(d).map(|book| book.id().to_owned()),
                 "first_mes": d["first_mes"], "alternates": d["alternate_greetings"],
                 "format": card["format"], "diagnostics": card["diagnostics"]
             });
@@ -94,11 +111,19 @@ pub async fn bootstrap(State(s): State<Shared>, Query(f): Query<Filter>) -> Resu
         let mut books = app.store.list("worldbook")?;
         for book in &mut books {
             let doc = &book["document"];
-            *book = json!({"id":book["id"], "name":doc.get("name").or_else(|| doc["data"].get("name"))});
+            let data = doc.get("data").filter(|_| doc.get("spec").is_some()).unwrap_or(doc);
+            let count = match &data["entries"] {
+                Value::Array(entries) => entries.len(),
+                Value::Object(entries) => entries.len(),
+                _ => 0,
+            };
+            let name = data["name"].as_str().filter(|name| !name.trim().is_empty())
+                .or_else(|| cards.iter().find(|c| c["embedded_book"] == book["id"])?.get("name")?.as_str());
+            *book = json!({"id":book["id"], "name":name, "count":count});
         }
         Ok(Json(json!({
             "config": config, "tag":s.tag(&app.config)?, "installed":installed,
-            "sessions": s.store.recent(f.offset)?, "cards":cards,
+            "sessions": s.store.recent(f.offset)?, "cards":cards, "removed_cards":s.store.removed_cards()?,
             "personas": app.store.list("persona")?, "books":books
         })))
     }).await.map_err(|_|invalid())?
@@ -107,7 +132,7 @@ fn text<'a>(data: &'a Value, key: &str) -> rustytavern::Result<&'a str> {
     data[key]
         .as_str()
         .filter(|s| !s.trim().is_empty())
-        .ok_or_else(invalid)
+        .ok_or_else(|| Error::new("invalid_input", format!("Enter a value for {key}.")))
 }
 pub async fn update(
     State(s): State<Shared>,
@@ -122,14 +147,20 @@ pub async fn update(
     if let Some(p) = data.get("prompt") {
         let prompt: rustytavern::prompt::PromptOptions = serde_json::from_value(p.clone())?;
         if prompt.output_limit == 0 || prompt.context_limit <= prompt.output_limit {
-            return Err(invalid().into());
+            return Err(Error::new(
+                "invalid_input",
+                "The output limit must be positive and below the context limit.",
+            )
+            .into());
         }
         app.config.prompt = Some(prompt);
     }
     if let Some(a) = data.get("agent") {
         let policy: AgentPolicy = serde_json::from_value(a.clone())?;
         if !(1..=64).contains(&policy.max_steps) {
-            return Err(invalid().into());
+            return Err(
+                Error::new("invalid_input", "The step limit must be between 1 and 64.").into(),
+            );
         }
         app.config
             .plugins
@@ -142,7 +173,7 @@ pub async fn update(
     if let Some(p) = data.get("default_provider") {
         let name = p.as_str();
         if !local && name.is_some_and(|n| !app.config.providers.contains_key(n)) {
-            return Err(invalid().into());
+            return Err(Error::new("invalid_input", "Select an existing provider.").into());
         }
         app.config.default_provider = name.map(String::from);
     }
@@ -162,13 +193,21 @@ pub async fn update(
             text(request, "kind")?,
             "plugin" | "skills" | "mcp" | "override"
         ) {
-            return Err(invalid().into());
+            return Err(Error::new(
+                "invalid_input",
+                "The server does not recognize this approval type.",
+            )
+            .into());
         }
         let id = secret();
         let mut queue = s.pending.lock().unwrap();
         queue.retain(|_, (t, _)| t.elapsed() < Duration::from_secs(300));
         if queue.len() >= 8 {
-            return Err(invalid().into());
+            return Err(Error::new(
+                "invalid_input",
+                "The approval queue is full. Review pending requests or try again later.",
+            )
+            .into());
         }
         queue.insert(id.clone(), (Instant::now(), request.clone()));
         return Ok(Json(json!({"approval":id})));
@@ -242,7 +281,7 @@ pub async fn review(s: Shared, action: &str, data: &Value) -> Result<Value> {
                 .canonicalize()
                 .map_err(Error::from)?;
             if !path.is_dir() {
-                return Err(invalid().into());
+                return Err(Error::new("invalid_input", "Select a folder for skills.").into());
             }
             let mut settings =
                 app.config.plugins.essential_configuration(&app.home)["skills"].clone();

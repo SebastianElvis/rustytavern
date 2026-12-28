@@ -7,10 +7,12 @@ The crate defines shared values, errors, and the character card and worldbook fo
 - The crate root exports `Error`, `Result`, `Artifact`, `Provenance`, `Persona`, `Role`, `Message`, `digest`, and clock helpers.
 - The `card` module exports `Card`, `CardDecoder`, `CcDecoder`, typed character records, typed worldbook records, and format diagnostics.
 - `Card::portrait` reads the original PNG or an embedded icon for both clients.
+- `Card::worldbooks` reads the character book and compatible JSON books in CHARX archives.
 
 ## Design
 
 The card importer keeps the original bytes and unknown JSON values. The decoder enforces envelope precedence and input bounds.
+Card diagnostics distinguish default lore settings from unsupported rules.
 The CHARX adapter keeps embedded assets and unknown archive files.
 The JPEG importer reads a CHARX archive after the image or card JSON from an EXIF UserComment.
 The optional `sqlite` feature supplies the SQLite error conversion.

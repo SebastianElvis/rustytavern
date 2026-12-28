@@ -13,6 +13,16 @@ use serde_json::{Value, json};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio_util::sync::CancellationToken;
 
+pub const OPENUNCENSORED: &str = "https://api.openuncensored.com/v1";
+
+// The public model list accepts requests without a key. The credits route checks the key.
+const OU_CATALOG: openai::wire::Dialect = {
+    let mut dialect = client::CUSTOM;
+    dialect.quirks.verify_path = "/credits";
+    dialect.quirks.models_path = "/models?available=true";
+    dialect
+};
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum CatalogEvidence {
@@ -163,7 +173,10 @@ pub async fn fetch(
     credentials: &dyn CredentialResolver,
     cancellation: CancellationToken,
 ) -> Result<ModelCatalog> {
-    if config.kind == ProviderKind::Custom && endpoint.is_none() {
+    if config.kind == ProviderKind::Custom
+        && endpoint.is_none()
+        && config.endpoint.as_deref() != Some(OPENUNCENSORED)
+    {
         return Err(Error::new(
             "configuration",
             "A custom catalog requires an explicit endpoint.",
@@ -213,7 +226,15 @@ async fn list(
     let error = |error| client::map_error(rig_agent::completion::PromptError::Provider(error));
     match request.protocol {
         ProviderKind::OpenRouter | ProviderKind::Custom | ProviderKind::OpenAi => {
+            let openuncensored = request.protocol == ProviderKind::Custom && base == OPENUNCENSORED;
+            if openuncensored && key.is_empty() {
+                return Err(Error::new(
+                    "configuration",
+                    "Enter an OpenUncensored API key.",
+                ));
+            }
             let dialect = match request.protocol {
+                ProviderKind::Custom if openuncensored => &OU_CATALOG,
                 ProviderKind::OpenRouter => &openai::wire::OPENROUTER,
                 ProviderKind::Custom => &client::CUSTOM,
                 _ => &openai::wire::OPENAI,
@@ -221,8 +242,9 @@ async fn list(
             let client = openai::OpenAIConfig::with_key(dialect, key)
                 .with_base_url(base)
                 .connect(http);
-            if request.protocol == ProviderKind::OpenRouter
-                && request.credential_reference.is_some()
+            if openuncensored
+                || (request.protocol == ProviderKind::OpenRouter
+                    && request.credential_reference.is_some())
             {
                 client.verify().await.map_err(error)?;
             }
