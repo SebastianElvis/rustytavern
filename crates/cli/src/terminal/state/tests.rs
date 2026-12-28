@@ -44,7 +44,7 @@ fn media_shortcuts_use_the_active_session_and_keep_the_prompt() {
     for kind in ["image", "video"] {
         key(&mut ui, &format!("/{kind} A moving sail"));
         assert!(
-            matches!(ui.pending.take(),Some(Job::Command(Command::Media{command:MediaCommand::Generate{session,kind:output,prompt:Some(prompt),..}},_)) if session=="here" && output==kind && prompt=="A moving sail")
+            matches!(ui.pending.take(),Some(Job::Command(Command::Media{command:MediaCommand::Generate(input)},_)) if input.session=="here" && input.kind==kind && input.prompt.as_deref()==Some("A moving sail"))
         );
     }
 }

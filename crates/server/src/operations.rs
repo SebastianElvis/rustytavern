@@ -91,19 +91,25 @@ pub(crate) async fn execute(
                 output.write(&app.config.redacted()?["media"])?;
             }
             MediaCommand::Models { profile } => output.write(&app.media_models(&profile).await?)?,
-            MediaCommand::Generate {
-                session,
-                kind,
-                message,
-                prompt,
-                negative,
-                style,
-                profile,
-                seed,
-                source,
-                preview,
-            } => {
-                let job = app.prepare_media(
+            MediaCommand::Regenerate { id } => output.write(&app.regenerate_media(&id)?)?,
+            MediaCommand::Generate(input) => {
+                let MediaGenerate {
+                    session,
+                    kind,
+                    message,
+                    prompt,
+                    negative,
+                    style,
+                    profile,
+                    seed,
+                    source,
+                    no_context,
+                    describe,
+                    reviewed_prompt,
+                    reference_model,
+                    preview,
+                } = *input;
+                let mut job = app.prepare_media(
                     &session,
                     serde_json::from_value(json!(kind))?,
                     MediaInput {
@@ -114,8 +120,16 @@ pub(crate) async fn execute(
                         profile,
                         seed,
                         source,
+                        no_context,
+                        reference_model,
+                        describe,
                     },
                 )?;
+                if describe {
+                    app.describe_media(&mut job, reviewed_prompt).await?;
+                } else if reviewed_prompt.is_some() {
+                    return Err(crate::invalid());
+                }
                 if !preview {
                     app.store.save_media(&job, None)?;
                 }
@@ -285,16 +299,7 @@ pub(crate) async fn execute(
                 output.write(&catalog)?;
             }
             ModelCommand::Select { provider, model } => {
-                use rustytavern::provider::ProviderAdapter;
-                let mut config = app.config.provider(&provider)?;
-                let model = if config.kind == ProviderKind::Gemini {
-                    model.strip_prefix("models/").unwrap_or(&model).to_owned()
-                } else {
-                    model
-                };
-                rustytavern::provider::HttpProvider.validate_config(&model, &config)?;
-                config.model = model;
-                app.config.set_provider(&provider, config.clone(), None);
+                let config = crate::settings::select_model(&mut app, &provider, model)?;
                 server.save(&app, &tag)?;
                 output.write(&json!({"provider":provider,"configuration":config}))?;
             }
@@ -808,11 +813,8 @@ pub(crate) async fn execute(
                     "custom" | "openuncensored" => ProviderKind::Custom,
                     _ => return Err(crate::invalid()),
                 };
-                if name.trim().is_empty() || (!test && model.trim().is_empty()) {
-                    return Err(Error::new(
-                        "configuration",
-                        "Enter a profile name and select a model.",
-                    ));
+                if name.trim().is_empty() {
+                    return Err(Error::new("configuration", "Enter a provider name."));
                 }
                 if context_limit <= output_limit || output_limit == 0 {
                     return Err(Error::new(
@@ -820,9 +822,9 @@ pub(crate) async fn execute(
                         "The output limit must be positive and below the context limit.",
                     ));
                 }
-                let config = ProviderConfig {
+                let select = !model.trim().is_empty();
+                let mut config = ProviderConfig {
                     kind,
-                    model,
                     endpoint,
                     context_limit,
                     output_limit,
@@ -838,6 +840,9 @@ pub(crate) async fn execute(
                         .map(|p| p.settings.clone())
                         .unwrap_or_default()
                 };
+                if select {
+                    config.model = model;
+                }
                 if let Some(old) = app.config.providers.get(&name)
                     && old.api_key.is_some()
                     && (config.endpoint != old.settings.endpoint
@@ -887,7 +892,7 @@ pub(crate) async fn execute(
                     output.write(&json!({"models":ids}))?;
                     return Ok(output);
                 }
-                if app.config.default_provider.is_none() {
+                if select && app.config.default_provider.is_none() {
                     app.config.default_provider = Some(name.clone())
                 }
                 server.save(&app, &tag)?;

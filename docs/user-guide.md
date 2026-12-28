@@ -13,24 +13,40 @@ The examples use the compatibility alias `rustytavern` for `rustytavern-cli`.
 
 Chat works without image or video models. You can omit the entire `[media]` section.
 For one output type, use `rtcli media setup openrouter --only image` or `rtcli media setup openrouter --only video`.
-The browser offers the same choice under **Media**.
+Use [Models](web.md#model-settings) to add a profile or change the default model.
+The app lists models for OpenRouter, OpenUncensored, OpenAI and Gemini before you save a profile.
+Use **Chat settings** to select an image or video profile for one chat.
 
 For both output types, run `rtcli media setup openrouter` once if your home has an `openrouter` provider and no media settings.
 The command reuses the key from `config.toml`. It adds an image profile and a three-second video profile.
 Install FFmpeg for video. The daemon uses `ffprobe` to check video files.
 
-- In the browser, open **Media**. Select a profile. Enter the change you want. Select **Review prompt** before you generate.
+- Select **Image**. Enter a change in **Scene description** or leave the field empty.
+- Select **Generate prompt**. The chat model writes a visual description of one moment. You can edit the description. **Edit scene** restores your original request.
+- Select **Generate image**. The image model receives the edited description and the selected reference. If you skip **Generate prompt**, the app requests a description first.
+- The chat provider can charge for each description. Clear **Include chat context** to send your own prompt without a chat request.
 - For an earlier scene, open the message menu. Select **Illustrate this message**.
-- To animate an image, select **Video** under **Output**. Select the image under **Reference image**. Describe the motion. Select **Generate video**.
+- Select **Video**. Use **Generate prompt** to fill **Motion and camera** from the chat. Edit the motion and select **Generate video**.
+- Both forms accept a character portrait or a previous image when the model supports a reference. Select **Upload** to preview a local file. The app adds the file to the chat when you select **Generate image** or **Generate video**.
+- OpenUncensored video requires an image for the first frame. Select a scene image to start with that scene.
+- Select **Regenerate** below a result to request another image or video. The new job uses the saved prompt, model and reference.
+- The app changes the seed if the previous job had one. The app keeps the original result.
+- The media provider can charge for each new result. The app makes no new chat request.
 - The message shows the elapsed time. The bar shows the percentage when the provider supplies one. Otherwise, the bar shows activity. Select **Cancel** to stop local work.
 - In the terminal, enter `/image Show her holding the lantern` or `/video Follow the boat`. Enter `/media` to see jobs.
 - The provider can charge for each generation. Cancellation stops local work. The provider can still finish and charge for a job.
 
 The user request takes priority. The latest visible message sets the scene.
-The prompt uses up to five earlier messages, character and persona descriptions, the current branch summary and saved facts.
+The prompt uses up to five earlier messages, the scenario, character and persona descriptions, the current branch summary and saved facts.
 The host omits hidden messages. The host reads only the selected branch through the target message.
 The character and persona share facts across sessions. Those facts can contain details from other branches.
-The image prompt describes one moment. The video prompt starts there and describes motion.
+The image prompt describes one moment. The video prompt describes motion.
+The chat model turns dialogue into visible actions and expressions. The prompt asks for a single illustration without lettering.
+The browser selects the character portrait when the card and model support it. The app removes card metadata from the portrait.
+For a text-only [OpenUncensored model](https://openuncensored.com/docs), **Reference model** lists available editing models.
+The editing model applies to one image. The saved profile stays the same. The provider can charge for a reference.
+The app limits OpenUncensored prompts to 1500 characters for images and 4000 for videos. Each limit includes the negative prompt.
+Select **No reference** if the model allows an optional reference.
 
 ```sh
 rtcli media models image
@@ -41,6 +57,7 @@ rtcli media status JOB
 rtcli media export JOB --output scene.png
 rtcli media import SESSION reference.png
 rtcli media generate SESSION video --source IMAGE_JOB --prompt "The flame flickers"
+rtcli media regenerate JOB
 rtcli media cancel JOB
 rtcli media share JOB
 rtcli media share JOB --off
@@ -49,11 +66,14 @@ rtcli media share JOB --off
 The command returns a job ID. The daemon continues after the client closes.
 Use `--message ID` for an earlier scene. Use `--source portrait` for the card portrait.
 Use `--source IMAGE_JOB` for an image from this session. The command also accepts an embedded card asset URI.
+Use `--no-context` with `--prompt` to omit chat history, memory and character defaults.
 Use `--profile`, `--style`, `--negative` or `--seed` for one request.
 
-The preview uses local data. Generation sends the scene to the media provider.
-Optional prompt rewriting sends the scene to the chat provider first. The media provider then receives the rewritten prompt.
-The job records the final prompt. The preview makes no model call.
+The CLI uses local data for a regular preview. Without a rewrite, the media provider receives the scene.
+Use `--describe --preview` to request an image or video prompt from the chat model. This request creates no image job.
+Use `--describe --reviewed-prompt "A red lantern"` to use your edits without another chat request.
+Use `--reference-model qwen-image-3-edit --source portrait` for one OpenUncensored edit.
+The job records the final prompt.
 
 The chat model receives no media by default. Sharing sends the file with each new chat message on a branch that shows the attachment.
 The limit is four files and 32 MiB in total. The Rig catalog must list the input type.
@@ -105,7 +125,8 @@ image_template = "Describe the latest scene as a single still."
 video_template = "Describe one action and the camera motion."
 ```
 
-Set `prompt_craft.enabled` to `true` for one extra chat model call per job.
+Set `prompt_craft.enabled` to `true` to rewrite other media prompts before generation.
+The app skips this rewrite for reviewed prompts and requests without chat context.
 The rewrite uses the session model unless you set `provider` and `model` in that table.
 Set `media.tools` to `true` to offer `generate_image` and `generate_video`.
 Adopt the new settings in existing sessions. Each tool call needs approval.
@@ -126,12 +147,14 @@ The session can also override `media.default_video_profile`.
 | Provider kind | Output |
 | --- | --- |
 | `openrouter` | The host checks the image or video catalog before generation. |
+| `openuncensored` | The host supports images and image edits. Each video needs a reference image. |
 | `openai`, `gemini` | The host supports images and video jobs. |
 | `xai`, `venice`, `minimax`, `novelai`, `a1111` | The host supports images. |
 | `fal` | The queue accepts model paths such as `fal-ai/flux/dev`. Model parameters can differ. |
 | `comfyui` | The workflow selects the model and output type. |
 
 Use `provider_ref` for a chat provider of the same kind.
+The `openuncensored` media provider can reference a `custom` connection at `https://api.openuncensored.com/v1`.
 For a separate provider, put `api_key` in its media provider table.
 Use HTTPS for remote endpoints. Local endpoints require `allow_loopback = true`.
 
@@ -443,7 +466,9 @@ The catalog checks the key through `/credits` and requests available models.
 The loader also recognizes the bare API host in older OpenAI and custom profiles.
 
 The `config provider` command writes one named profile. The `--api-key KEY` option stores the key in `config.toml`.
-The profile stores a provider kind, model ID, endpoint, API key, context limit, and output limit. A custom provider requires an explicit endpoint: the API root or the full `/chat/completions` URL. Rig adds `/chat/completions` to an API root. An endpoint must not have a query string.
+Omit `--model` to save a connection without selecting a model. The command keeps an existing model selection.
+The profile stores the provider kind, endpoint, API key, context limit and output limit.
+The CLI reads the selected chat model from the profile for compatibility. A custom provider requires an explicit endpoint: the API root or the full `/chat/completions` URL. Rig adds `/chat/completions` to an API root. An endpoint must not have a query string.
 A custom provider without a key sends no `Authorization` header.
 A custom provider can omit credentials for a local model. The native provider kinds are `openrouter`, `openai`, `anthropic`, `gemini`, and `custom`.
 The adapters use Chat Completions, Responses, Messages, or native Gemini SSE as appropriate. The `config capabilities` command prints the supported adapter subset for each kind.
@@ -629,7 +654,10 @@ The native metadata records the executable hash, provider, profile, decoder, and
 The `ProviderAdapter::id` method can supply another stable implementation ID. The `validate_config` method must remain pure.
 A custom adapter must override that method when its parameters differ from the HTTP adapter.
 
-A different executable can require explicit adoption. This rule also applies when a CLI continues a session that a separate example executable created.
+The `tavern` preset accepts a new build between replies when only the executable hash and its derived identities change.
+The runtime checks the service IDs, plugin manifests, grants, bindings, settings and prompt contributions.
+Each new generation records the active build. The saved session revision keeps the original build.
+Replay still requires the original composition. Other presets require an exact match.
 The host never resolves credential values while it saves a revision. Trusted native code remains responsible for its declared configuration and hidden mutable state.
 An executable hash does not isolate native code.
 

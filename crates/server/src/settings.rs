@@ -92,7 +92,14 @@ pub async fn bootstrap(State(s): State<Shared>, Query(f): Query<Filter>) -> Resu
         let mut config = redacted(&app,false)?;
         config["prompt"] = json!(app.config.prompt.clone().unwrap_or_default());
         for (name, profile) in &app.config.providers {
-            config["providers"][name]["configured"] = json!(profile.api_key.is_some());
+            let entry = &mut config["providers"][name];
+            entry["configured"] = json!(profile.api_key.is_some());
+            entry.as_object_mut().ok_or_else(invalid)?.remove("model");
+        }
+        if let Some(name) = &app.config.default_provider
+            && let Some(p) = app.config.providers.get(name)
+            && !p.settings.model.is_empty() {
+            config["chat_model"] = json!({"provider":name,"model":p.settings.model});
         }
         let enabled = app.config.plugins.enabled();
         let installed = app.config.plugins.installed()?.into_iter().map(|(id,p)|{
@@ -102,10 +109,15 @@ pub async fn bootstrap(State(s): State<Shared>, Query(f): Query<Filter>) -> Resu
         let mut books = app.store.list("worldbook")?;
         for card in &mut cards {
             let d = &card["document"]["data"];
+            let portrait = card["format"] == "png" || matches!(card["format"].as_str(), Some("charx" | "jpeg_charx"))
+                && d["assets"].as_array().is_some_and(|assets| assets.iter().any(|asset|
+                    asset["type"] == "icon" && asset["uri"].as_str().is_some_and(|uri| uri.starts_with("embeded://"))
+                ));
             *card = json!({
                 "id": card["id"], "name": d["name"], "description": d["description"],
                 "embedded_book": books.iter().find(|b| b["document"] == d["character_book"]).map(|b| &b["id"]),
                 "first_mes": d["first_mes"], "alternates": d["alternate_greetings"],
+                "portrait": portrait,
                 "format": card["format"], "diagnostics": card["diagnostics"]
             });
         }
@@ -131,6 +143,24 @@ fn text<'a>(data: &'a Value, key: &str) -> rustytavern::Result<&'a str> {
         .filter(|s| !s.trim().is_empty())
         .ok_or_else(|| Error::new("invalid_input", format!("Enter a value for {key}.")))
 }
+pub(super) fn select_model(
+    app: &mut Application,
+    provider: &str,
+    model: String,
+) -> rustytavern::Result<rustytavern::provider::ProviderConfig> {
+    use rustytavern::provider::ProviderAdapter;
+    use rustytavern::provider::ProviderKind;
+    let mut config = app.config.provider(provider)?;
+    let model = if config.kind == ProviderKind::Gemini {
+        model.strip_prefix("models/").unwrap_or(&model).to_owned()
+    } else {
+        model
+    };
+    rustytavern::provider::HttpProvider.validate_config(&model, &config)?;
+    config.model = model;
+    app.config.set_provider(provider, config.clone(), None);
+    Ok(config)
+}
 pub async fn update(
     State(s): State<Shared>,
     Extension(Local(local)): Extension<Local>,
@@ -140,6 +170,16 @@ pub async fn update(
     let tag = s.tag(&app.config)?;
     if data["tag"] != tag {
         return Err(stale().into());
+    }
+    if let Some(m) = data.get("media_catalog") {
+        let catalog = app
+            .media_catalog(
+                serde_json::from_value(m["kind"].clone())?,
+                m["provider"].as_str(),
+                m["provider_ref"].as_str(),
+            )
+            .await?;
+        return Ok(Json(catalog));
     }
     if let Some(p) = data.get("prompt") {
         let prompt: rustytavern::prompt::PromptOptions = serde_json::from_value(p.clone())?;
@@ -167,7 +207,20 @@ pub async fn update(
     if let Some(e) = data.get("extensions") {
         app.config.extensions = serde_json::from_value(e.clone())?;
     }
-    if let Some(p) = data.get("default_provider") {
+    if let Some(m) = data.get("media_model") {
+        app.set_media_model(
+            serde_json::from_value(m["kind"].clone())?,
+            text(m, "profile")?,
+            m["model"].as_str().ok_or_else(invalid)?,
+            m["provider"].as_str(),
+            m["provider_ref"].as_str(),
+        )?;
+    }
+    if let Some(m) = data.get("chat_model") {
+        let provider = text(m, "provider")?;
+        select_model(&mut app, provider, text(m, "model")?.trim().into())?;
+        app.config.default_provider = Some(provider.into());
+    } else if let Some(p) = data.get("default_provider") {
         let name = p.as_str();
         if !local && name.is_some_and(|n| !app.config.providers.contains_key(n)) {
             return Err(Error::new("invalid_input", "Select an existing provider.").into());

@@ -110,5 +110,16 @@ cargo run --locked -p rustytavern --example native_plugin
 The version 4 session export schema accepts the worldbook archives retained across session revisions and CHARX cards that use the default decoder.
 
 Chat needs no media profile. You can configure each output type separately.
-Use `Application::prepare_media` to compose a scene. Save the job with `store.save_media(&job, None)`. The daemon or a library caller runs `Application::run_media`.
+`Application::media_catalog` lists image or video models for a connection without a profile.
+The method supports OpenRouter, OpenUncensored, OpenAI and Gemini.
+`Application::set_media_model` selects a default profile for one output type.
+A new profile can use a media provider or a compatible chat provider.
+The method checks the profile before it changes the configuration. Call `save_config` to save the change.
+Set `MediaInput::no_context` to omit chat history, memory and character defaults. The request must include a prompt.
+OpenUncensored checks the model operations before image generation. An empty source disables the character reference for one request.
+Use `MediaInput::reference_model` for one OpenUncensored edit. The app removes card metadata from portrait uploads.
+Use `Application::prepare_media` to compose a scene. Set `MediaInput::describe` to keep the scene for the chat model. The model describes a still image or a continuous shot.
+Then call `Application::describe_media` before you preview or save the job. Supply an edited prompt to skip the chat request.
+Save the job with `store.save_media(&job, None)`. The daemon or a library caller runs `Application::run_media`.
+`Application::regenerate_media` queues a new job for the same message. The new job starts with chat sharing off.
 See [Images and videos](../../docs/user-guide.md#images-and-videos).

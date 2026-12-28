@@ -36,7 +36,8 @@ The daemon serves the browser files itself. Node.js runs only during development
 
 ## First chat
 
-1. Select **Connect provider**. Select a provider type. Enter the connection details. Select **Test connection**. Choose a model and select **Save provider**.
+1. Select **Connect provider**. Select an API or platform. Enter the connection details. Select **Test connection**. Select **Save provider**.
+   The app opens **Chat model**. Select a model. Select **Save defaults**.
 2. Select **Characters**. Import a card or try Mira.
 3. Create a persona. Select the greeting. Select **Start chat**.
 4. Send a message. Open **Tools** to inspect skills and MCP servers.
@@ -46,11 +47,47 @@ Leave the message box empty after a greeting or reply. Select **Continue** to ex
 The app keeps the original as an alternative. The chat contains no new user message.
 Type a message to switch back to **Send**.
 
-**Models** opens the default model picker. The chat header opens the picker for one chat.
+Each sidebar item opens a page. Select a recent chat to return to the conversation.
+**App settings** shows the current defaults. Search filters the groups.
+**Manage tools** includes tool approval, skills and MCP servers.
+**Appearance** shows a preview of the text size and message spacing.
+
+## Model settings
+
+- Open **Models**. Select **Chat model**, **Image model** or **Video model**.
+- Select a provider. **Connect provider** adds a connection without a model.
+- OpenRouter, OpenUncensored, OpenAI and Gemini can use one connection for all three outputs.
+- The app loads the model list before you save a profile. **Load models** refreshes the list.
+- For images and videos, select a profile or **Add a profile**. The app suggests a name for each new profile.
+- Select **Save defaults**. Changes to a profile affect each chat that uses it.
+- Select **Chat settings** to choose a profile for one chat. Select **App default** to remove the override.
+- Select **Image** or **Video** in the composer. Select a profile for one request.
+- Clear **Include chat context** in **Generation options** to omit chat history, memory and character defaults.
+- **Generate prompt** uses one chat request to fill **Scene description** or **Motion and camera**. You can edit the text.
+- **Generate image** and **Generate video** request a description if you skip this step. The media model receives the description and the selected reference.
+- **Reference image** lists the portrait and previous images. **Upload** previews a local file. The app adds the file to the chat when you generate.
+- OpenUncensored uses the reference as the first frame of a video.
+- **Reference model** selects an OpenUncensored editing model for one request. **No reference** uses the saved profile.
+- **Review prompt** shows the prompt when you clear **Include chat context**. **Generation options** includes the style, negative prompt and seed.
+- **Regenerate** requests another result for the same message. The chat keeps the original file.
+- The paperclip attaches an image. The wrench opens **Tools**.
+
+### API or platform
+
+| Connection | Selection |
+| --- | --- |
+| OpenAI Chat Completions server | Select **OpenAI-compatible (Chat Completions)**. Enter the API base URL. |
+| Anthropic Messages server | Select **Anthropic-compatible (Messages)**. Leave the endpoint blank for Anthropic. |
+| OpenAI Responses API | Select **OpenAI (Responses)**. |
+| Gemini, OpenRouter or OpenUncensored | Select the platform name. |
+
+The image and video forms list platforms that support these outputs.
+
+The chat header opens the chat model picker for one chat.
 The app loads models when you open a picker or change providers.
 Type in the model field to filter the list. Select a model or press Enter. Escape cancels the search.
 Use **Enter a model ID manually** if the provider has no model list.
-**OpenUncensored** supplies the API address. The connection test checks your key without sending a prompt.
+The app supplies the [OpenUncensored API address](https://openuncensored.com/docs). OpenUncensored video requires a reference image. The connection test checks your key without sending a prompt.
 **Show details** displays the error code and available diagnostic information.
 
 Select a card in **Characters**. Use **Edit character** or **Remove character**.
@@ -68,10 +105,10 @@ Open **Library → Worldbook library** to inspect the books that a card includes
 **Chat settings → Worldbooks** marks the character book as active. Select other books here.
 
 Existing homes keep their SQLite data and `config.toml`.
-The runtime records the executable identity in the chat configuration.
-An older CLI build can have a different identity.
+You can continue a chat after a daemon rebuild if only the executable identity changes.
+The chat keeps its model, limits and prompt settings.
+If services or plugin settings change, review the changes first.
 Use **Chat settings → Apply defaults** or `rtcli session configure SESSION_ID` to adopt the new configuration.
-Review the model, limits and plugins first. Switching clients on the same daemon preserves that identity.
 Stop the old daemon before you upgrade the binaries.
 
 ## Components

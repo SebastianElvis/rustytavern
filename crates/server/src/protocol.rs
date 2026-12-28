@@ -561,6 +561,46 @@ pub struct MessageInput {
     pub message_file: Option<PathBuf>,
 }
 
+#[derive(Args, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MediaGenerate {
+    pub session: String,
+    #[arg(value_parser=["image","video"])]
+    pub kind: String,
+    #[arg(long)]
+    pub message: Option<String>,
+    #[arg(long)]
+    pub prompt: Option<String>,
+    #[arg(long)]
+    pub negative: Option<String>,
+    #[arg(long)]
+    pub style: Option<String>,
+    #[arg(long)]
+    pub profile: Option<String>,
+    #[arg(long)]
+    pub seed: Option<u64>,
+    /// The source is an image job ID, portrait, or a card asset URI.
+    #[arg(long)]
+    pub source: Option<String>,
+    /// The request excludes the chat history, memory and character defaults.
+    #[arg(long)]
+    #[serde(default)]
+    pub no_context: bool,
+    /// The chat model converts the scene to an image or video prompt.
+    #[arg(long)]
+    #[serde(default)]
+    pub describe: bool,
+    /// The media model uses the reviewed prompt without a second chat request.
+    #[arg(long)]
+    pub reviewed_prompt: Option<String>,
+    /// The provider uses this editing model for one reference image.
+    #[arg(long)]
+    pub reference_model: Option<String>,
+    #[arg(long)]
+    #[serde(default)]
+    pub preview: bool,
+}
+
 #[derive(Subcommand, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum MediaCommand {
@@ -573,28 +613,10 @@ pub enum MediaCommand {
     Models {
         profile: String,
     },
-    Generate {
-        session: String,
-        #[arg(value_parser=["image","video"])]
-        kind: String,
-        #[arg(long)]
-        message: Option<String>,
-        #[arg(long)]
-        prompt: Option<String>,
-        #[arg(long)]
-        negative: Option<String>,
-        #[arg(long)]
-        style: Option<String>,
-        #[arg(long)]
-        profile: Option<String>,
-        #[arg(long)]
-        seed: Option<u64>,
-        /// The source is an image job ID, portrait, or a card asset URI.
-        #[arg(long)]
-        source: Option<String>,
-        #[arg(long)]
-        #[serde(default)]
-        preview: bool,
+    Generate(Box<MediaGenerate>),
+    /// The new job reuses the prompt and reference from a previous job.
+    Regenerate {
+        id: String,
     },
     Character {
         character: String,

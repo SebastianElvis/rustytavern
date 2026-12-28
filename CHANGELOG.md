@@ -8,6 +8,11 @@ The project uses [Semantic Versioning](https://semver.org/). Before version 1.0.
 
 ### Added
 
+- Users can select separate chat, image and video models from provider lists.
+- The chat model can write an editable prompt for an image or a video.
+- Users can select a portrait, a chat image or an upload as a reference.
+- **Regenerate** creates another image or video. The chat keeps the original.
+
 - Users can test provider connections and search model lists. The app supports OpenUncensored.
 - Users can edit or remove characters. Chats keep their original cards.
 - Card imports add compatible worldbooks to the library.
@@ -30,10 +35,13 @@ The project uses [Semantic Versioning](https://semver.org/). Before version 1.0.
 
 ### Changed
 
+- The browser opens a page for each sidebar item.
+- Chats accept compatible app builds. The app still checks plugin settings.
+
 - The browser counts activity steps and shows the number of updates.
 - The prompt compiler supports lore timing and insertion depth.
 
-- The browser shows user chat bubbles on the left and character chat bubbles on the right.
+- The browser shows character replies on the left and user messages on the right.
 - The store upgrades the database to version 7. Session exports with media use version 5.
 
 - The `rustytavern-cli` client starts the daemon when necessary.

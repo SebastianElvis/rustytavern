@@ -18,18 +18,12 @@ impl Ui {
             let command = if action == "/media" {
                 MediaCommand::List { session }
             } else {
-                MediaCommand::Generate {
+                MediaCommand::Generate(Box::new(MediaGenerate {
                     session,
                     kind: action[1..].into(),
                     prompt: (!prompt.is_empty()).then(|| prompt.into()),
-                    negative: None,
-                    profile: None,
-                    message: None,
-                    style: None,
-                    source: None,
-                    seed: None,
-                    preview: false,
-                }
+                    ..Default::default()
+                }))
             };
             self.command(Command::Media { command }, After::View("Media"));
             return Ok(());

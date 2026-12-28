@@ -1,6 +1,6 @@
 mod comfy;
 use super::*;
-use crate::provider::CredentialResolver;
+use crate::provider::{CredentialResolver, ProviderConfig, ProviderKind, catalog::OPENUNCENSORED};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use reqwest::{
     Client, RequestBuilder, Url,
@@ -41,18 +41,29 @@ pub(super) struct Provider {
     http: Client,
 }
 
+fn shared_kind(chat: &ProviderConfig) -> Result<&'static str> {
+    match chat.kind {
+        ProviderKind::OpenRouter => Ok("openrouter"),
+        ProviderKind::OpenAi => Ok("openai"),
+        ProviderKind::Gemini => Ok("gemini"),
+        ProviderKind::Custom if chat.endpoint.as_deref() == Some(OPENUNCENSORED) => {
+            Ok("openuncensored")
+        }
+        _ => Err(unsupported()),
+    }
+}
+
 impl Application {
-    pub(super) fn media_provider(&self, p: &Profile) -> Result<Provider> {
-        let config = self
-            .media_config()?
+    pub(super) fn media_provider(&self, media: &MediaConfig, name: &str) -> Result<Provider> {
+        let config = media
             .providers
-            .get(&p.provider)
+            .get(name)
             .ok_or_else(|| invalid("The media provider does not exist."))?;
         let kind = &config.kind;
         let mut endpoint = config.endpoint.clone();
         let key = if let Some(name) = &config.provider_ref {
             let chat = self.config.provider(name)?;
-            if endpoint.is_some() || config.api_key.is_some() || json!(chat.kind) != *kind {
+            if endpoint.is_some() || config.api_key.is_some() || shared_kind(&chat)? != kind {
                 return Err(invalid(
                     "The media provider must use the kind and endpoint of its provider reference.",
                 ));
@@ -61,7 +72,7 @@ impl Application {
             self.credentials().resolve(&format!("config:{name}"))?
         } else if config.api_key.is_some() {
             self.credentials()
-                .resolve(&format!("media_config:{}", p.provider))?
+                .resolve(&format!("media_config:{name}"))?
         } else if matches!(kind.as_str(), "comfyui" | "a1111") {
             String::new()
         } else {
@@ -72,6 +83,7 @@ impl Application {
             .unwrap_or(match kind.as_str() {
                 "openrouter" => "https://openrouter.ai/api/v1",
                 "openai" => "https://api.openai.com/v1",
+                "openuncensored" => OPENUNCENSORED,
                 "gemini" => "https://generativelanguage.googleapis.com",
                 "xai" => "https://api.x.ai",
                 "venice" => "https://api.venice.ai/api/v1",
@@ -118,17 +130,93 @@ impl Application {
             http,
         })
     }
-    pub async fn media_models(&self, profile: &str) -> Result<Value> {
-        let p = self
-            .media_config()?
-            .profiles
-            .get(profile)
-            .ok_or_else(unsupported)?;
-        let provider = self.media_provider(p)?;
-        if provider.kind != "openrouter" {
-            return Err(unsupported());
+    fn media_source(
+        &self,
+        media: &mut MediaConfig,
+        provider: Option<&str>,
+        provider_ref: Option<&str>,
+    ) -> Result<String> {
+        match (provider, provider_ref) {
+            (Some(id), None) => Ok(id.into()),
+            (None, Some(id)) => {
+                let kind = shared_kind(&self.config.provider(id)?)?;
+                let key = format!("chat-{id}");
+                let entry = media
+                    .providers
+                    .entry(key.clone())
+                    .or_insert_with(|| MediaProvider {
+                        kind: kind.into(),
+                        provider_ref: Some(id.into()),
+                        endpoint: None,
+                        api_key: None,
+                        allow_loopback: false,
+                    });
+                if entry.provider_ref.as_deref() != Some(id) {
+                    return Err(invalid("The media provider name is in use."));
+                }
+                Ok(key)
+            }
+            _ => Err(invalid("Select a provider.")),
         }
-        provider.catalog(p.modality).await
+    }
+
+    /// The method lists models without creating a profile.
+    pub async fn media_catalog(
+        &self,
+        kind: MediaKind,
+        provider: Option<&str>,
+        provider_ref: Option<&str>,
+    ) -> Result<Value> {
+        let mut media = self.config.media.clone().unwrap_or_default();
+        let source = self.media_source(&mut media, provider, provider_ref)?;
+        self.media_provider(&media, &source)?.catalog(kind).await
+    }
+
+    /// The method sets one media default. A new profile uses an existing provider.
+    pub fn set_media_model(
+        &mut self,
+        kind: MediaKind,
+        name: &str,
+        model: &str,
+        provider: Option<&str>,
+        provider_ref: Option<&str>,
+    ) -> Result<()> {
+        let mut media = self.config.media.clone().unwrap_or_default();
+        if let Some(profile) = media.profiles.get_mut(name) {
+            if provider.is_some() || provider_ref.is_some() || profile.modality != kind {
+                return Err(invalid("Choose a new profile name."));
+            }
+            profile.model = model.into();
+        } else {
+            if !rustytavern_core::valid_id(name) {
+                return Err(invalid(
+                    "Use letters, digits, dots, underscores or hyphens for the profile name.",
+                ));
+            }
+            let source = self.media_source(&mut media, provider, provider_ref)?;
+            media.profiles.insert(
+                name.into(),
+                serde_json::from_value(json!({
+                    "provider": source, "model": model, "modality": kind
+                }))?,
+            );
+        }
+        match kind {
+            Image => media.default_image_profile = Some(name.into()),
+            Video => media.default_video_profile = Some(name.into()),
+        }
+        let profile = &media.profiles[name];
+        self.media_provider(&media, &profile.provider)?
+            .validate_profile(profile, &media)?;
+        self.config.media = Some(media);
+        Ok(())
+    }
+    pub async fn media_models(&self, profile: &str) -> Result<Value> {
+        let media = self.media_config()?;
+        let p = media.profiles.get(profile).ok_or_else(unsupported)?;
+        self.media_provider(media, &p.provider)?
+            .catalog(p.modality)
+            .await
     }
 }
 
@@ -141,6 +229,44 @@ async fn read(req: RequestBuilder, max: usize) -> Result<Vec<u8>> {
         return Err(Error::new(
             "rate_limit",
             "The media provider has too many requests.",
+        ));
+    }
+    if response.status() == reqwest::StatusCode::BAD_REQUEST {
+        let mut bytes = Vec::new();
+        while let Ok(Some(chunk)) = response.chunk().await {
+            if bytes.len() + chunk.len() > 16384 {
+                break;
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        let reason = String::from_utf8_lossy(&bytes).to_lowercase();
+        let has = |terms: &[&str]| terms.iter().any(|s| reason.contains(s));
+        let hint = if has(&[
+            "safety",
+            "moderation",
+            "content_policy",
+            "content policy",
+            "content_filter",
+        ]) {
+            "The provider rejected the content."
+        } else if has(&["too long", "length", "tokens", "characters", "too large"]) {
+            "The request exceeds a provider limit. Shorten the prompt or reduce the image size."
+        } else if has(&[
+            "reference",
+            "input_image",
+            "input image",
+            "image_url",
+            "image edit",
+        ]) {
+            "Check the reference image and the model's input requirements."
+        } else if has(&["model"]) {
+            "Check the model and its settings."
+        } else {
+            "Check the prompt and the selected model settings."
+        };
+        return Err(Error::new(
+            "media_provider",
+            format!("The media provider returned HTTP 400. {hint}"),
         ));
     }
     if !response.status().is_success() {
@@ -180,8 +306,31 @@ impl Provider {
         Ok(digest(&serde_json::to_vec(&(&self.kind, &self.base, p))?))
     }
     pub(super) fn validate(&self, job: &MediaJob, p: &Profile, m: &MediaConfig) -> Result<()> {
+        if self.kind == "openuncensored" && job.modality == Video && job.source.is_none() {
+            return Err(invalid(
+                "Select a reference image for OpenUncensored video.",
+            ));
+        }
+        if job.model != p.model
+            && (self.kind != "openuncensored"
+                || job.modality != Image
+                || job.source.is_none()
+                || !job.model.split('/').all(rustytavern_core::valid_id))
+        {
+            return Err(invalid(
+                "Select an OpenUncensored editing model and a reference image.",
+            ));
+        }
         if p.modality != job.modality
-            || (self.kind == "comfyui") != p.workflow.is_some()
+            || (self.kind == "novelai" && job.seed.is_some_and(|n| n > u32::MAX as u64))
+            || (job.source.is_some() && matches!(self.kind.as_str(), "xai" | "venice" | "minimax"))
+        {
+            return Err(unsupported());
+        }
+        self.validate_profile(p, m)
+    }
+    fn validate_profile(&self, p: &Profile, m: &MediaConfig) -> Result<()> {
+        if (self.kind == "comfyui") != p.workflow.is_some()
             || (self.kind != "comfyui"
                 && (p.model.is_empty() || !p.model.split('/').all(rustytavern_core::valid_id)))
             || p.duration_seconds
@@ -195,17 +344,12 @@ impl Provider {
             || (p.modality == Video
                 && !matches!(
                     self.kind.as_str(),
-                    "openrouter" | "openai" | "gemini" | "fal" | "comfyui"
+                    "openrouter" | "openuncensored" | "openai" | "gemini" | "fal" | "comfyui"
                 ))
-            || (self.kind == "openai" && (p.modality == Video) != p.model.starts_with("sora-"))
-            || (self.kind == "gemini" && (p.modality == Video) != p.model.starts_with("veo-"))
+            || !self.supports_model(p.modality, &p.model)
             || (p.modality == Video
                 && self.kind == "openai"
                 && !matches!(p.duration_seconds.unwrap_or(4), 4 | 8 | 12 | 16 | 20))
-            || (p.modality == Image && self.kind == "openai" && !p.model.starts_with("gpt-image-"))
-            || (p.modality == Image && self.kind == "gemini" && !p.model.contains("image"))
-            || (self.kind == "novelai" && job.seed.is_some_and(|n| n > u32::MAX as u64))
-            || (job.source.is_some() && matches!(self.kind.as_str(), "xai" | "venice" | "minimax"))
             || (p.width.is_some() && (p.aspect_ratio.is_some() || p.resolution.is_some()))
         {
             return Err(unsupported());
@@ -228,16 +372,40 @@ impl Provider {
     fn post(&self, path: &str) -> RequestBuilder {
         self.auth(self.http.post(format!("{}/{path}", self.base)))
     }
+    fn supports_model(&self, kind: MediaKind, id: &str) -> bool {
+        match (self.kind.as_str(), kind) {
+            ("openai", Image) => id.starts_with("gpt-image-"),
+            ("openai", Video) => id.starts_with("sora-"),
+            ("gemini", Image) => id.contains("image") && !id.starts_with("veo-"),
+            ("gemini", Video) => id.starts_with("veo-"),
+            _ => true,
+        }
+    }
     async fn catalog(&self, kind: MediaKind) -> Result<Value> {
-        json_response(
-            self.get(if kind == Image {
-                "images/models"
-            } else {
-                "videos/models"
-            })
-            .timeout(Duration::from_secs(20)),
-        )
-        .await
+        let path = match self.kind.as_str() {
+            "openrouter" | "openuncensored" => {
+                if kind == Image {
+                    "images/models"
+                } else {
+                    "videos/models"
+                }
+            }
+            "openai" => "models",
+            "gemini" => "v1beta/models?pageSize=1000",
+            _ => return Err(unsupported()),
+        };
+        let mut catalog = json_response(self.get(path).timeout(Duration::from_secs(20))).await?;
+        if self.kind == "gemini" {
+            let models = catalog["models"].as_array().ok_or_else(bad)?;
+            catalog = json!({"data": models.iter().filter_map(|m| m["name"].as_str())
+                .map(|name| json!({"id":name.trim_start_matches("models/")})).collect::<Vec<_>>()});
+        }
+        catalog["data"].as_array_mut().ok_or_else(bad)?.retain(|m| {
+            m["id"]
+                .as_str()
+                .is_some_and(|id| self.supports_model(kind, id))
+        });
+        Ok(catalog)
     }
     async fn check_model(&self, p: &Profile, j: &MediaJob) -> Result<()> {
         let catalog = self.catalog(p.modality).await?;
@@ -245,8 +413,26 @@ impl Provider {
             .as_array()
             .ok_or_else(bad)?
             .iter()
-            .find(|m| m["id"] == p.model)
+            .find(|m| m["id"] == j.model)
             .ok_or_else(unsupported)?;
+        if self.kind == "openuncensored" {
+            let Some(operations) = model["operations"].as_array() else {
+                return Err(unsupported());
+            };
+            let operation = if j.source.is_some() {
+                "edit"
+            } else {
+                "generate"
+            };
+            if !operations.iter().any(|v| v == operation) {
+                return Err(invalid(if j.source.is_some() {
+                    "This model accepts text only. Remove the reference image or select an image editing model."
+                } else {
+                    "This model requires a reference image. Select an image or a text-to-image model."
+                }));
+            }
+            return Ok(());
+        }
         let image = p.modality == Image;
         let params = &model["supported_parameters"];
         let includes =
@@ -303,11 +489,12 @@ impl Provider {
     ) -> Result<Vec<u8>> {
         let limit = app.media_config()?.limit(j.modality);
         if j.remote_id.is_none() {
-            let source = app.source_image(j)?;
-            if self.kind == "openrouter" {
+            if self.kind == "openrouter" || (self.kind == "openuncensored" && j.modality == Image) {
                 self.check_model(p, j).await?
             }
-            app.craft(j).await?;
+            let source = app.source_image(j)?;
+            app.craft(j, false).await?;
+
             let prompt = if j.negative_prompt.is_empty() {
                 j.prompt.clone()
             } else {
@@ -392,9 +579,9 @@ impl Provider {
                     let reply = json_response(self.post(&p.model).json(&body)).await?;
                     field(&reply, "request_id")?.into()
                 }
-                "openai" if j.modality == Image && source.is_some() => {
+                "openai" | "openuncensored" if j.modality == Image && source.is_some() => {
                     let form = Form::new()
-                        .text("model", p.model.clone())
+                        .text("model", j.model.clone())
                         .text("prompt", prompt)
                         .text("size", size(p).unwrap_or("1024x1024".into()))
                         .part(
@@ -404,6 +591,17 @@ impl Provider {
                     let reply: Value = serde_json::from_slice(
                         &read(
                             self.post("images/edits").multipart(form),
+                            limit * 4 / 3 + 65536,
+                        )
+                        .await?,
+                    )?;
+                    return decode(field(&reply["data"][0], "b64_json")?);
+                }
+                "openuncensored" if j.modality == Image => {
+                    body["response_format"] = json!("b64_json");
+                    let reply: Value = serde_json::from_slice(
+                        &read(
+                            self.post("images/generations").json(&body),
                             limit * 4 / 3 + 65536,
                         )
                         .await?,
@@ -427,6 +625,14 @@ impl Provider {
                     )
                     .await?;
                     field(&reply, "name")?.into()
+                }
+                "openuncensored" => {
+                    body["image"] = json!(data_url(&source.ok_or_else(unsupported)?));
+                    if let Some(seconds) = body.as_object_mut().unwrap().remove("duration") {
+                        body["seconds"] = seconds;
+                    }
+                    let reply = json_response(self.post("videos").json(&body)).await?;
+                    field(&reply, "id")?.into()
                 }
                 "openai" => {
                     let mut form = Form::new()

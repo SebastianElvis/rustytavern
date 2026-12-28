@@ -23,7 +23,9 @@ import {
   X,
   ArrowDown,
   PanelLeft,
-  AlignLeft,
+  Wrench,
+  Paperclip,
+  Image as ImageIcon,
   Images,
   Video,
   Check,
@@ -159,6 +161,18 @@ export function Portrait({
     <img className="portrait" alt="" src={src || "/assets/" + art + ".svg"} onError={() => setSrc("")} />
   )
 }
+const destinations = {
+  new: ["New chat", Plus],
+  characters: ["Characters", BookUser],
+  models: ["Models", Cpu],
+  library: ["Library", Library],
+  settings: ["App settings", Settings],
+} as const
+type Destination = keyof typeof destinations
+function currentPage() {
+  const key = new URLSearchParams(location.search).get("page")
+  return key && Object.hasOwn(destinations, key) ? (key as Destination) : undefined
+}
 const shortcuts = [
   "New chat",
   "Characters",
@@ -224,7 +238,15 @@ export function FailureMessage({ error }: { error: Failure }) {
     </>
   )
 }
-function MediaResult({ job, setJob }: { job: Data; setJob: (job: Data) => void }) {
+function MediaResult({
+  job,
+  setJob,
+  regenerate,
+}: {
+  job: Data
+  setJob: (job: Data) => void
+  regenerate?: () => void
+}) {
   const [url, setUrl] = useState("")
   const [error, setError] = useState("")
   const active = job.status === "queued" || job.status === "running"
@@ -338,6 +360,18 @@ function MediaResult({ job, setJob }: { job: Data; setJob: (job: Data) => void }
             </button>
           )}
         </details>
+        {job.origin !== "uploaded" && job.prompt && (
+          <button
+            className="regenerate"
+            aria-label={"Regenerate " + job.modality}
+            title="The provider can charge for a new result. The original stays in the chat."
+            disabled={!regenerate}
+            onClick={regenerate}
+          >
+            <RotateCw aria-hidden />
+            Regenerate
+          </button>
+        )}
         {url && (
           <a href={url} download={job.id + "." + job.asset.mime.split("/")[1]}>
             Save
@@ -353,6 +387,7 @@ function App() {
   const [home, setHome] = useState<Home>(),
     [page, setPage] = useState<Page>(),
     [offline, setOffline] = useState<Failure>()
+  const [destination, setDestination] = useState(currentPage)
   const [screens, setScreens] = useState<Screen[]>([]),
     [rail, setRail] = useState(false),
     [search, setSearch] = useState(false),
@@ -376,15 +411,36 @@ function App() {
     key = useRef({ text: "", id: "", session: "" })
   const [narrow, setNarrow] = useState(window.innerWidth <= 800)
   useEffect(() => {
-    const resize = () => setNarrow(window.innerWidth <= 800)
+    const resize = () => {
+      setNarrow(window.innerWidth <= 800)
+      if (window.innerWidth > 960) setRail(false)
+    }
     window.addEventListener("resize", resize)
     return () => window.removeEventListener("resize", resize)
   }, [])
-  const screen = screens.at(-1),
+  const connected = Object.keys(home?.config.providers ?? {}).length > 0
+  const ready = !!home?.config.chat_model
+  const next = !ready
+    ? connected
+      ? "Chat model"
+      : "Connect provider"
+    : !home?.cards.length
+      ? "Characters"
+      : !home.personas.length
+        ? "Create persona"
+        : "New chat"
+  const rootTitle = destination === "new" ? next : destination && destinations[destination][0]
+  const screen = screens.at(-1) ?? (rootTitle ? { title: rootTitle, data: {} } : undefined),
+    inline = screen && ["Image", "Video", "Attach image"].includes(screen.title),
+    fullPage = !!destination || screens[0]?.title === "Chat settings",
+    nested = screens.length > (destination ? 0 : 1),
     chat = page?.session,
     id = chat?.id ?? "",
     messages = page?.messages ?? [],
     last = messages.at(-1)
+  useEffect(() => {
+    document.title = fullPage && screen ? screen.title + " · RustyTavern" : "RustyTavern"
+  }, [fullPage, screen?.title])
   const writingAsUser = page?.last?.mode === "impersonate"
   const cardFor = (cid?: string) =>
     home?.cards.find((c) => c.id === cid) ?? home?.removed_cards?.find((c) => c.id === cid)
@@ -395,15 +451,37 @@ function App() {
     if (!screen) opener.current = document.activeElement as HTMLElement
     setRail(false)
     setError(undefined)
-    setScreens((s) => (s.at(-1)?.title === title ? s : [...s, { title, data }]))
+    setScreens((s) =>
+      s.at(-1)?.title === title
+        ? s
+        : [
+            ...(inline && ["Image", "Video", "Attach image"].includes(title) ? s.slice(0, -1) : s),
+            { title, data },
+          ],
+    )
   }
-  function close(all = false) {
+  function visit(key?: Destination, push = true) {
+    if (push && key !== destination) history.pushState(null, "", key ? "?page=" + key : "/")
+    if (!screen && key) opener.current = document.activeElement as HTMLElement
+    setDestination(key)
+    setScreens([])
+    setRail(false)
     setError(undefined)
-    setScreens((s) => (all ? [] : s.slice(0, -1)))
-    if (all || screens.length <= 1)
-      requestAnimationFrame(() =>
-        opener.current?.isConnected ? opener.current.focus() : composer.current?.focus(),
-      )
+  }
+  function close(all = false, provider?: string) {
+    setError(undefined)
+    if (!all && nested)
+      return setScreens((s) => {
+        const stack = s.slice(0, -1)
+        const parent = stack.at(-1)
+        if (provider && parent)
+          stack[stack.length - 1] = { ...parent, data: { ...parent.data, provider } }
+        return stack
+      })
+    visit()
+    requestAnimationFrame(() =>
+      opener.current?.isConnected ? opener.current.focus() : composer.current?.focus(),
+    )
   }
   function flash(text: string) {
     setNotice(text)
@@ -432,13 +510,12 @@ function App() {
     if (active(data.last)) setRun(data.last!.id)
     return data
   }
-  async function choose(session: string) {
+  async function choose(session: string, initial = false) {
     drafts.current.set(id, draft)
     chosen.current = session
     sessionStorage.setItem("chat", session)
     setDraft(drafts.current.get(session) ?? "")
-    setRail(false)
-    setScreens([])
+    if (!initial) visit()
     setPage(undefined)
     setReply("")
     setRun("")
@@ -465,13 +542,13 @@ function App() {
         const saved = sessionStorage.getItem("chat")
         if (saved) {
           try {
-            await choose(saved)
+            await choose(saved, true)
             return
           } catch {
             sessionStorage.removeItem("chat")
           }
         }
-        if (h.sessions.length) await choose(h.sessions[0].id)
+        if (h.sessions.length) await choose(h.sessions[0].id, true)
       })
       .catch((e) => setOffline(e))
   }, [])
@@ -481,13 +558,16 @@ function App() {
     }
     function esc(e: KeyboardEvent) {
       if (e.key === "Escape") {
-        if (screen) close()
-        else setRail(false)
+        if (rail) setRail(false)
+        else if (screen) close()
       }
     }
+    const pop = () => visit(currentPage(), false)
+    window.addEventListener("popstate", pop)
     window.addEventListener("focus", focus)
     window.addEventListener("keydown", esc)
     return () => {
+      window.removeEventListener("popstate", pop)
       window.removeEventListener("focus", focus)
       window.removeEventListener("keydown", esc)
     }
@@ -595,14 +675,14 @@ function App() {
   }, [run, pending.length])
   useLayoutEffect(() => {
     if (follow.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight
-  }, [messages, reply, steps, pending])
+  }, [messages, reply, steps, pending, fullPage])
   useLayoutEffect(() => {
     if (composer.current) {
       const t = composer.current
       t.style.height = "auto"
       t.style.height = t.scrollHeight + "px"
     }
-  }, [draft])
+  }, [draft, fullPage, inline])
   async function command(cmd: Command, extra: Partial<Request> = {}, signal?: AbortSignal) {
     const request: Request = {
       expected_version: chat?.version,
@@ -681,14 +761,20 @@ function App() {
       setPending(s.pending ?? [])
     }
   }
-  function updateMedia(job: Data) {
+  function updateMedia(job: Data, append = false) {
     setPage(
       (p) =>
         p && {
           ...p,
           messages: p.messages.map((m) =>
-            m.id === job.message_id
-              ? { ...m, media: m.media.map((old) => (old.id === job.id ? job : old)) }
+            m.id === job.message_id && job.session_id === p.session.id
+              ? {
+                  ...m,
+                  media:
+                    append && !m.media.some((old) => old.id === job.id)
+                      ? [...m.media, job]
+                      : m.media.map((old) => (old.id === job.id ? job : old)),
+                }
               : m,
           ),
         },
@@ -720,7 +806,28 @@ function App() {
           </div>
           <Prose text={m.text} />
           {m.media?.map((job) => (
-            <MediaResult key={job.id} job={job} setJob={updateMedia} />
+            <MediaResult
+              key={job.id}
+              job={job}
+              setJob={updateMedia}
+              regenerate={
+                busy ||
+                m.media.some(
+                  (item) =>
+                    item.modality === job.modality && ["queued", "running"].includes(item.status),
+                )
+                  ? undefined
+                  : () =>
+                      act(async () => {
+                        const next = await command({
+                          op: "media",
+                          command: { op: "regenerate", id: job.id },
+                        })
+                        updateMedia(next, true)
+                        flash("The media job is in the queue.")
+                      })
+              }
+            />
           ))}
           {!run && latest && (
             <div className="reply-buttons">
@@ -785,14 +892,6 @@ function App() {
         )}
       </div>
     )
-  const ready = Object.keys(home.config.providers ?? {}).length > 0
-  const next = !ready
-    ? "Connect provider"
-    : !home.cards.length
-      ? "Characters"
-      : !home.personas.length
-        ? "Create persona"
-        : "New chat"
   const matches = shortcuts.filter(
     (x) => draft.startsWith("/") && x.toLowerCase().startsWith(draft.slice(1).toLowerCase()),
   )
@@ -824,27 +923,82 @@ function App() {
       </button>
     </div>
   )
+  function link(key: Destination) {
+    const [label, Icon] = destinations[key]
+    return (
+      <button
+        key={key}
+        className={key}
+        aria-current={destination === key ? "page" : undefined}
+        onClick={() => visit(key)}
+      >
+        <Icon />
+        {label}
+      </button>
+    )
+  }
+  const navigation = (
+    <button className="icon hamburger" aria-label="Toggle navigation" onClick={() => setRail(!rail)}>
+      {rail ? <PanelLeft /> : <Menu />}
+    </button>
+  )
+  const panel = screen && (
+    <Panel
+      key={(destination ?? "") + screens.length + screen.title}
+      {...{
+        home,
+        screen,
+        chat,
+        page,
+        draft,
+        open,
+        close,
+        refresh,
+        command,
+        act,
+        action,
+        start,
+        select,
+        flash,
+        busy,
+        alert,
+      }}
+      back={nested}
+      navigation={fullPage ? navigation : undefined}
+      covered={rail && fullPage}
+    />
+  )
+  function tool(label: string, Icon: typeof Wrench, compact = false) {
+    const active = screen?.title === label
+    return (
+      <button
+        type="button"
+        aria-label={label}
+        title={label}
+        aria-pressed={active}
+        disabled={busy || (label !== "Tools" && (!last || !!run))}
+        onClick={() => (active ? close(true) : open(label))}
+      >
+        <Icon />
+        {!compact && <span>{label}</span>}
+      </button>
+    )
+  }
   return (
-    <div className={"app " + (rail ? "toggle " : "") + (screen ? "panel-open" : "")}>
+    <div
+      className={
+        "app " +
+        (rail ? "toggle " : "") +
+        (fullPage ? "page-open" : screen && !inline ? "panel-open" : "")
+      }
+    >
       {rail && <button className="scrim" aria-label="Close navigation" onClick={() => setRail(false)} />}
-      <aside className="rail" inert={narrow && !!screen}>
+      <aside className="rail" inert={narrow && !!screen && !inline && !fullPage}>
         <Brand />
-        <button className="new" onClick={() => open(next)}>
-          <Plus />
-          New chat
-        </button>
-        <button onClick={() => open("Characters")}>
-          <BookUser />
-          Characters
-        </button>
-        <button onClick={() => open("Models")} aria-pressed={screen?.title === "Models"}>
-          <Cpu />
-          Models
-        </button>
-        <button onClick={() => open("Library")}>
-          <Library />
-          Library
-        </button>
+        {link("new")}
+        {link("characters")}
+        {link("models")}
+        {link("library")}
         <div className="section">
           <b>Recent chats</b>
           <button
@@ -873,7 +1027,7 @@ function App() {
               ((c.title ?? "") + character(c.character_id)).toLowerCase().includes(filter.toLowerCase()),
             )
             .map((c) => (
-              <div className={"recent " + (c.id === id ? "selected" : "")} key={c.id}>
+              <div className={"recent " + (!fullPage && c.id === id ? "selected" : "")} key={c.id}>
                 <button onClick={() => act(() => choose(c.id))}>
                   <Portrait name={character(c.character_id)} card={cardFor(c.character_id)} />
                   <span>
@@ -887,6 +1041,7 @@ function App() {
                   onClick={() =>
                     act(async () => {
                       if (c.id !== id) await choose(c.id)
+                      else visit()
                       open("Chat actions")
                     })
                   }
@@ -913,20 +1068,11 @@ function App() {
           )}
           {!home.sessions.length && <p className="muted">Your chats will appear here.</p>}
         </nav>
-        <button className="settings" onClick={() => open("App settings")}>
-          <Settings />
-          App settings
-        </button>
+        {link("settings")}
       </aside>
-      <main inert={narrow && !!(screen || rail)}>
+      <main inert={fullPage || (narrow && !!((screen && !inline) || rail))}>
         <header>
-          <button
-            className="icon hamburger"
-            aria-label="Toggle navigation"
-            onClick={() => setRail(!rail)}
-          >
-            {rail ? <PanelLeft /> : <Menu />}
-          </button>
+          {navigation}
           {chat ? (
             <>
               <div className="title">
@@ -1065,7 +1211,7 @@ function App() {
                 </div>
               )}
               {!screen && alert}
-              {!run && matches.length > 0 && (
+              {!inline && !run && matches.length > 0 && (
                 <div className="slash">
                   {matches.map((s) => (
                     <button
@@ -1080,45 +1226,47 @@ function App() {
                   ))}
                 </div>
               )}
-              <form
-                className="composer"
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  if (!run && matches.length) {
-                    setDraft("")
-                    action(matches[0])
-                    return
-                  }
-                  if (!run) act(() => start("chat"))
-                }}
-              >
-                <textarea
-                  rows={1}
-                  aria-label="Message"
-                  ref={composer}
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                  placeholder={pending.length ? name + " needs your decision." : "Message " + name + "…"}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              <div className="composer">
+                {inline ? (
+                  panel
+                ) : (
+                  <form
+                    id="chat-form"
+                    onSubmit={(e) => {
                       e.preventDefault()
-                      e.currentTarget.form?.requestSubmit()
-                    }
-                  }}
-                />
-                <div className="row">
-                  <button
-                    type="button"
-                    aria-pressed={screen?.title === "Tools"}
-                    onClick={() => (screen?.title === "Tools" ? close(true) : open("Tools"))}
+                      if (!run && matches.length) {
+                        setDraft("")
+                        action(matches[0])
+                        return
+                      }
+                      if (!run) act(() => start("chat"))
+                    }}
                   >
-                    <AlignLeft />
-                    Tools
-                  </button>
-                  <button type="button" onClick={() => open("Media")} disabled={!last || !!run}>
-                    <Images /> Media
-                  </button>
-                  {run ? (
+                    <textarea
+                      rows={1}
+                      aria-label="Message"
+                      ref={composer}
+                      value={draft}
+                      onChange={(e) => setDraft(e.target.value)}
+                      placeholder={
+                        pending.length ? name + " needs your decision." : "Message " + name + "…"
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                          e.preventDefault()
+                          e.currentTarget.form?.requestSubmit()
+                        }
+                      }}
+                    />
+                  </form>
+                )}
+                <div className="composer-bar" role="group" aria-label="Message actions">
+                  {tool("Attach image", Paperclip, true)}
+                  {tool("Tools", Wrench, true)}
+                  <i aria-hidden />
+                  {tool("Image", ImageIcon)}
+                  {tool("Video", Video)}
+                  {inline ? null : run ? (
                     <button
                       key="stop"
                       className="stop"
@@ -1140,13 +1288,18 @@ function App() {
                       <ChevronRight />
                     </button>
                   ) : (
-                    <button key="send" disabled={!draft.trim() || busy} className="primary">
+                    <button
+                      key="send"
+                      form="chat-form"
+                      disabled={!draft.trim() || busy}
+                      className="primary"
+                    >
                       Send
                       <ArrowUp />
                     </button>
                   )}
                 </div>
-              </form>
+              </div>
             </div>
           </>
         ) : (
@@ -1156,7 +1309,9 @@ function App() {
               <h1>{ready ? "Who will you talk to?" : "Start your first chat"}</h1>
               <p>
                 {!ready
-                  ? "Connect a model provider to begin. You can also use a local model."
+                  ? connected
+                    ? "Choose a chat model to begin."
+                    : "Connect a model provider to begin. You can also use a local model."
                   : !home.cards.length
                     ? "Choose a character card or try the lighthouse keeper."
                     : !home.personas.length
@@ -1181,30 +1336,7 @@ function App() {
               : ""}
         </div>
       </main>
-      {screen && (
-        <Panel
-          key={screens.length + screen.title}
-          {...{
-            home,
-            screen,
-            chat,
-            page,
-            draft,
-            open,
-            close,
-            refresh,
-            command,
-            act,
-            action,
-            start,
-            select,
-            flash,
-            busy,
-            alert,
-          }}
-          back={screens.length > 1}
-        />
-      )}
+      {!inline && panel}
       {notice && (
         <div role="status" className="notice">
           <Check />

@@ -18,6 +18,8 @@ The `created` field on `GenerationHandle` identifies the original writer for an 
 ## Design
 
 The runtime freezes inputs and plugin composition. The runtime saves the request before dispatch.
+The `tavern` preset accepts [compatible host rebuilds](../../docs/user-guide.md#record-and-lock) between generations.
+Each generation records the active build. Replay requires the original composition.
 The runtime saves drafts before delivery and settles each generation.
 Parallel tool approvals pause the driver deadline once until the last decision.
 Rig sends each request, parses each stream, and runs the tool loop. The runtime keeps tool composition, durable drafts, usage records, leases, and error codes.
