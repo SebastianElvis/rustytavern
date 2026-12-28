@@ -546,6 +546,22 @@ article:hover .msg-menu,
   height: clamp(68px, 10dvh, 100px);
   max-height: 18dvh;
 }
+.composer .image-panel textarea {
+  field-sizing: content;
+  height: auto;
+  min-height: 6lh;
+  max-height: none;
+}
+.image-panel .panel-body {
+  scroll-padding-bottom: 68px;
+}
+.image-panel .media-actions {
+  position: sticky;
+  bottom: 0;
+  padding-block: 8px;
+  margin-bottom: 0;
+  background: var(--paper);
+}
 .scene .row {
   flex-wrap: wrap;
   gap: 0;

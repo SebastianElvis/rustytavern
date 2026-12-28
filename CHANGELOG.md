@@ -35,6 +35,9 @@ The project uses [Semantic Versioning](https://semver.org/). Before version 1.0.
 
 ### Changed
 
+- Image prompts now separate the scene, style, character pose, user pose and camera view.
+- The **Scene description** box grows to fit the prompt.
+
 - The web app replaces the terminal interface. Both `rtcli` and `rtcli web` open the web app.
 - Script commands still work without a browser.
 

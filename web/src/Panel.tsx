@@ -423,6 +423,10 @@ export function Panel(p: Props) {
     <Plus />,
   )
   const generation = title === "Image" || title === "Video"
+  const reviewImage = title === "Image" && form.reviewed !== undefined
+  useEffect(() => {
+    if (reviewImage) root.current?.querySelector(".scene")?.scrollIntoView({ block: "start" })
+  }, [reviewImage])
   const modality = title.toLowerCase()
   const defaultProfile = more?.settings?.media?.[mediaKey(modality)] ?? media?.[mediaKey(modality)]
   const profileId =
@@ -463,7 +467,11 @@ export function Panel(p: Props) {
   const at = message?.id
   const set = (k: string, v: unknown) => {
     if (generation) {
-      if (["style", "context"].includes(k) && form.reviewed !== undefined)
+      if (
+        form.reviewed !== undefined &&
+        (["style", "context"].includes(k) ||
+          (title === "Image" && ["source", "generationProfile"].includes(k)))
+      )
         setForm((prev) => ({ ...prev, reviewed: undefined }))
       setResult(undefined)
       if (k === "generationProfile") setForm((prev) => ({ ...prev, editor: undefined }))
@@ -2737,7 +2745,7 @@ export function Panel(p: Props) {
   }
   return (
     <aside
-      className="panel"
+      className={title === "Image" ? "panel image-panel" : "panel"}
       aria-label={title}
       role={p.navigation ? "main" : undefined}
       inert={p.covered}
