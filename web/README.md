@@ -11,7 +11,7 @@ Run these commands from the repository root.
 ```
 
 Run `npm --prefix web run dev` to rebuild files when you edit them.
-Refresh the browser after a build. The daemon serves the static files and HTTP API on the same port.
+Refresh the browser after a build. You can open the same URL in a new tab. The daemon serves the static files and HTTP API on the same port.
 
 The browser saves text size and message spacing locally under **App settings → Appearance**.
 Each sidebar item opens a page. The browser keeps the chat draft when you switch pages.
@@ -23,11 +23,17 @@ The app saves each connection without selecting a model.
 **Test connection** checks the connection before you save it.
 Each model picker loads a searchable list. **Load models** refreshes the list.
 OpenRouter, OpenUncensored, OpenAI and Gemini support image and video lists.
-**Characters** supports edits and removal. Existing chats keep their original cards.
+**Characters** searches names, creators and tags. The list shows favorites first.
+**Edit character** supports alternate greetings, character notes, nicknames, tags and creator details.
+Existing chats keep their original cards.
 **Show details** expands an API error.
 The model field filters the list as you type.
 The app renders Markdown in card previews, descriptions, greetings and replies.
 The worldbook library shows the books that cards include.
+The header menu groups memory and prompt inspection above chat management.
+The sidebar menu offers **Rename**, **Export** and **Delete chat**.
+The pencil button runs **Write as me**. You can review the draft before you send it.
+**Chat settings → Chat history** includes **Recover interrupted work**.
 **Continue** extends a greeting or reply when the message box is empty.
 **Activity** counts steps. Expand **Activity** to see the update count.
 
@@ -67,3 +73,12 @@ npm run build
 
 The browser test covers desktop and 390 px layouts.
 CI checks that the command types match the Rust schema.
+
+## Chat memory
+
+Open **⋯ → Memory** to check the summary and facts for the current branch.
+Use **Chat settings → Memory → Memory settings** for one chat.
+Use **App settings → Prompt and memory → Memory settings** for new chats.
+The editor shows coverage, private facts, previous summaries and vector indexing controls.
+The browser can request a summary and embeddings after a reply. The provider can charge for these requests.
+See the [memory guide](../docs/user-guide.md#memory-commands).

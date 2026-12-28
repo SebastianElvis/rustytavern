@@ -20,12 +20,18 @@ The SQLite module owns transactions, migrations, fencing, and the [SQL schema](s
 The store keeps card revisions that chats still use.
 The store saves each card and its worldbooks in one transaction. The store reuses identical character books. The prompt compiler uses the character book once.
 The prompt compiler computes lore depth and timing from the current branch.
+The `prompt::lore` module reads character books and native World Info maps. It evaluates regex keys, filters, groups and recursion.
+The vector matcher compares word counts locally. It sends no text to an embedding provider.
+The `prompt::macros` module expands card text, nested macro arguments and greetings. The same inputs produce the same choices during replay.
+The store refreshes compatibility reports when it reads cards. It keeps the original bytes and revision IDs.
+The prompt options accept version 2 memory settings. The reader maps an absent table to the earlier interval rules.
+The store checks the original branch and the memory revision in one transaction. It preserves the write order of legacy summaries and facts. Deleting a chat removes its checkpoints and embeddings.
 The runtime crate owns generation execution.
 
 ## Verification
 
 ```sh
-cargo test --locked -p rustytavern --test foundation --test prompt_phases --test native_exports --test plugin_state
+cargo test --locked -p rustytavern --test foundation --test worldbooks --test prompt_phases --test native_exports --test plugin_state
 ```
 
 The [worldbook guide](../../docs/user-guide.md#worldbooks) defines archive storage, session bindings, and prompt profile support.

@@ -194,6 +194,33 @@ pub trait StoreBackend: Send + Sync {
     fn state_read(&self, namespace: &str, key: &str) -> Result<Option<Value>>;
     fn state_write(&self, namespace: &str, key: &str, value: &Value) -> Result<i64>;
     fn state_record(&self, namespace: &str, key: &str) -> Result<Option<(i64, Value)>>;
+    /// The method reads the last revision before the given revision.
+    fn state_before(
+        &self,
+        _namespace: &str,
+        _key: &str,
+        _revision: i64,
+    ) -> Result<Option<(i64, Value)>> {
+        Ok(None)
+    }
+    /// The method reads the next write in the same namespace.
+    fn state_following(
+        &self,
+        _namespace: &str,
+        _key: &str,
+        _revision: i64,
+    ) -> Result<Option<(String, Value)>> {
+        Ok(None)
+    }
+    /// The store checks the branch and returns the number of new messages.
+    fn save_memory(&self, session: &Session, revision: i64, value: &Value) -> Result<usize> {
+        if self.session(&session.id)?.version != session.version {
+            return Err(Error::new("session_conflict", "The chat changed."));
+        }
+        let key = format!("session:{}", session.id);
+        self.state_write_if("rustytavern.memory", &key, Some(revision), value)?;
+        Ok(0)
+    }
     fn state_write_if(
         &self,
         namespace: &str,

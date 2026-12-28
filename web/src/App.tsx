@@ -17,6 +17,12 @@ import {
   ArrowUp,
   RotateCw,
   Ellipsis,
+  Brain,
+  FileSearch,
+  Download,
+  PenLine,
+  TextCursorInput,
+  Trash2,
   SlidersHorizontal,
   Menu,
   Square,
@@ -42,7 +48,6 @@ import {
   type Message,
   type Request,
   call,
-  connect,
   active,
   events,
 } from "./client"
@@ -192,7 +197,7 @@ for (const key of ["size", "space"]) {
   const value = localStorage.getItem(key)
   if (value) document.documentElement.style.setProperty("--" + key, Number(value) + "px")
 }
-const homeRequest = connect()
+const homeRequest = call<Home>("bootstrap")
 function approvalQuestion(name: string, call: string) {
   const tool = call.split(" ", 1)[0]
   try {
@@ -387,6 +392,8 @@ function App() {
   const [home, setHome] = useState<Home>(),
     [page, setPage] = useState<Page>(),
     [offline, setOffline] = useState<Failure>()
+  const menu = useRef<HTMLDivElement>(null)
+  const [menuChat, setMenuChat] = useState<string>()
   const [destination, setDestination] = useState(currentPage)
   const [screens, setScreens] = useState<Screen[]>([]),
     [rail, setRail] = useState(false),
@@ -399,7 +406,11 @@ function App() {
   const [run, setRun] = useState(""),
     [reply, setReply] = useState(""),
     [pending, setPending] = useState<string[][]>([]),
-    [steps, setSteps] = useState<{ items: string[]; updates: number; partial: boolean }>()
+    [steps, setSteps] = useState<{
+      items: string[]
+      updates: number
+      partial: boolean
+    }>()
   const [away, setAway] = useState(false),
     [verbose, setVerbose] = useState(false)
   const scroll = useRef<HTMLDivElement>(null),
@@ -412,6 +423,7 @@ function App() {
   const [narrow, setNarrow] = useState(window.innerWidth <= 800)
   useEffect(() => {
     const resize = () => {
+      menu.current?.hidePopover()
       setNarrow(window.innerWidth <= 800)
       if (window.innerWidth > 960) setRail(false)
     }
@@ -488,7 +500,6 @@ function App() {
     setTimeout(() => setNotice((t) => (t === text ? "" : t)), 3200)
   }
   function fail(e: unknown) {
-    if (!sessionStorage.getItem("access")) setOffline(Error("The connection expired."))
     setError(e instanceof Error ? e : Error("The operation failed."))
   }
   async function act(fn: () => Promise<unknown>) {
@@ -557,7 +568,7 @@ function App() {
       if (!busy && !run && !screen && !page?.before) refresh().catch(fail)
     }
     function esc(e: KeyboardEvent) {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !menu.current?.matches(":popover-open")) {
         if (rail) setRail(false)
         else if (screen) close()
       }
@@ -639,14 +650,29 @@ function App() {
         if (g.error) setError(g.error)
         await load(id).catch(fail)
         if (g.status !== "completed" || g.mode === "impersonate") return
-        const memory = await command({ op: "memory", command: { op: "show", session: id } }).catch(fail)
+        const memory = await command({
+          op: "memory",
+          command: { op: "show", session: id },
+        }).catch(fail)
+        if (
+          memory?.settings?.vectors &&
+          memory.settings.embedding_model &&
+          memory.indexed < memory.chunks
+        )
+          await command({
+            op: "memory",
+            command: { op: "index", session: id },
+          }).catch(fail)
         if (memory && memory.due)
-          await command({ op: "memory", command: { op: "update", session: id, if_due: true } }).catch(
-            fail,
-          )
+          await command(
+            {
+              op: "memory",
+              command: { op: "update", session: id, if_due: true },
+            },
+            { expected_version: memory.version },
+          ).catch(fail)
       } catch {
         if (signal.aborted) return
-        if (!sessionStorage.getItem("access")) return setOffline(Error("The connection expired."))
         setError(Error("The connection stopped. The app will check the saved reply."))
         setTimeout(() => {
           if (signal.aborted) return
@@ -879,14 +905,9 @@ function App() {
       <div className="start">
         <Brand />
         {offline ? (
-          <>
-            <div role="alert">
-              <FailureMessage error={offline} />
-            </div>
-            <p>
-              Run <code>rtcli web</code> to open a new tab.
-            </p>
-          </>
+          <div role="alert">
+            <FailureMessage error={offline} />
+          </div>
         ) : (
           <p>Opening your chats…</p>
         )}
@@ -956,7 +977,6 @@ function App() {
         refresh,
         command,
         act,
-        action,
         start,
         select,
         flash,
@@ -968,6 +988,43 @@ function App() {
       covered={rail && fullPage}
     />
   )
+  function chatActions(session?: string) {
+    return (
+      <button
+        className="icon"
+        aria-label={session ? "Chat actions" : "More actions"}
+        popoverTarget="chat-actions"
+        disabled={busy}
+        onClick={(e) => {
+          setMenuChat(session)
+          const { top, bottom, right } = e.currentTarget.getBoundingClientRect()
+          const above = top > innerHeight - bottom
+          const style = menu.current!.style
+          style.right = Math.max(8, innerWidth - right) + "px"
+          style.top = above ? "auto" : bottom + 4 + "px"
+          style.bottom = above ? innerHeight - top + 4 + "px" : "auto"
+          style.maxHeight = Math.max(top, innerHeight - bottom) - 12 + "px"
+        }}
+      >
+        <Ellipsis />
+      </button>
+    )
+  }
+  function item(title: string, Icon: typeof Wrench) {
+    return (
+      <button
+        onClick={() => {
+          menu.current?.hidePopover()
+          if (menuChat && menuChat !== id) return act(() => choose(menuChat).then(() => open(title)))
+          visit()
+          open(title)
+        }}
+      >
+        <Icon />
+        {title}
+      </button>
+    )
+  }
   function tool(label: string, Icon: typeof Wrench, compact = false) {
     const active = screen?.title === label
     return (
@@ -992,7 +1049,9 @@ function App() {
         (fullPage ? "page-open" : screen && !inline ? "panel-open" : "")
       }
     >
-      {rail && <button className="scrim" aria-label="Close navigation" onClick={() => setRail(false)} />}
+      {rail && (
+        <button className="scrim" aria-label="Close navigation" onClick={() => setRail(false)} />
+      )}
       <aside className="rail" inert={narrow && !!screen && !inline && !fullPage}>
         <Brand />
         {link("new")}
@@ -1021,7 +1080,7 @@ function App() {
             onChange={(e) => setFilter(e.target.value)}
           />
         )}
-        <nav>
+        <nav onScroll={() => menu.current?.hidePopover()}>
           {home.sessions
             .filter((c) =>
               ((c.title ?? "") + character(c.character_id)).toLowerCase().includes(filter.toLowerCase()),
@@ -1035,19 +1094,7 @@ function App() {
                     <small>{c.title ? character(c.character_id) : c.model}</small>
                   </span>
                 </button>
-                <button
-                  className="icon"
-                  aria-label="Chat actions"
-                  onClick={() =>
-                    act(async () => {
-                      if (c.id !== id) await choose(c.id)
-                      else visit()
-                      open("Chat actions")
-                    })
-                  }
-                >
-                  <Ellipsis />
-                </button>
+                {chatActions(c.id)}
               </div>
             ))}
           {home.sessions.length > 0 && home.sessions.length % 50 === 0 && (
@@ -1099,11 +1146,7 @@ function App() {
             <SlidersHorizontal />
             <span>Chat settings</span>
           </button>
-          {chat && (
-            <button className="icon" aria-label="More actions" onClick={() => open("Chat actions")}>
-              <Ellipsis />
-            </button>
-          )}
+          {chat && chatActions()}
         </header>
         {chat ? (
           <>
@@ -1263,6 +1306,17 @@ function App() {
                 <div className="composer-bar" role="group" aria-label="Message actions">
                   {tool("Attach image", Paperclip, true)}
                   {tool("Tools", Wrench, true)}
+                  {!inline && !run && (
+                    <button
+                      className="icon"
+                      aria-label="Write as me"
+                      title="Write as me"
+                      disabled={busy}
+                      onClick={() => action("Write as me")}
+                    >
+                      <PenLine />
+                    </button>
+                  )}
                   <i aria-hidden />
                   {tool("Image", ImageIcon)}
                   {tool("Video", Video)}
@@ -1336,6 +1390,19 @@ function App() {
               : ""}
         </div>
       </main>
+      <div id="chat-actions" ref={menu} popover="auto" role="group" aria-label="Chat actions">
+        {!menuChat && (
+          <>
+            {item("Memory", Brain)}
+            {item("Inspect prompt", FileSearch)}
+            <hr />
+          </>
+        )}
+        {item("Rename", TextCursorInput)}
+        {item("Export", Download)}
+        <hr />
+        {item("Delete chat", Trash2)}
+      </div>
       {!inline && panel}
       {notice && (
         <div role="status" className="notice">

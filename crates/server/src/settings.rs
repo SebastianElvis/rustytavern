@@ -90,7 +90,9 @@ pub async fn bootstrap(State(s): State<Shared>, Query(f): Query<Filter>) -> Resu
     tokio::task::spawn_blocking(move || {
         let app = s.app(&s.store)?;
         let mut config = redacted(&app,false)?;
-        config["prompt"] = json!(app.config.prompt.clone().unwrap_or_default());
+        let prompt = app.config.prompt.clone().unwrap_or_default();
+        config["prompt"] = json!(prompt);
+        config["memory_defaults"] = json!(prompt.memory_settings());
         for (name, profile) in &app.config.providers {
             let entry = &mut config["providers"][name];
             entry["configured"] = json!(profile.api_key.is_some());
@@ -115,6 +117,7 @@ pub async fn bootstrap(State(s): State<Shared>, Query(f): Query<Filter>) -> Resu
                 ));
             *card = json!({
                 "id": card["id"], "name": d["name"], "description": d["description"],
+                "tags": d["tags"], "creator":d["creator"], "favorite":d["extensions"]["fav"]==true,
                 "embedded_book": books.iter().find(|b| b["document"] == d["character_book"]).map(|b| &b["id"]),
                 "first_mes": d["first_mes"], "alternates": d["alternate_greetings"],
                 "portrait": portrait,
@@ -190,6 +193,7 @@ pub async fn update(
             )
             .into());
         }
+        prompt.memory_settings().validate()?;
         app.config.prompt = Some(prompt);
     }
     if let Some(a) = data.get("agent") {

@@ -89,7 +89,7 @@ pub struct ModelCatalog {
 }
 
 /// The catalog vendor of each protocol. A custom endpoint has no vendor.
-fn vendor(kind: ProviderKind) -> Option<ProviderId> {
+pub(crate) fn vendor(kind: ProviderKind) -> Option<ProviderId> {
     ProviderId::catalog(match kind {
         ProviderKind::OpenRouter => "openrouter",
         ProviderKind::OpenAi => "openai",

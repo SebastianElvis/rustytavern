@@ -332,17 +332,19 @@ async fn invalid_selections_leave_the_session_and_generation_list_unchanged() {
     );
 }
 #[tokio::test]
-async fn unsupported_rules_require_explicit_acceptance_and_native_books_remain_archived() {
+async fn native_books_run_and_unsupported_rules_require_explicit_acceptance() {
     let store = Arc::new(SqliteStore::memory().unwrap());
-    let recursive = WorldBook::import(br#"{"entries":[],"recursive_scanning":true}"#).unwrap();
+    let unsupported =
+        WorldBook::import(br#"{"entries":[{"content":"test","extensions":{"position":99}}]}"#)
+            .unwrap();
     let native = WorldBook::import(br#"{"name":"Native","entries":{"0":{"uid":0,"content":"KEEP","constant":true,"future":42}}}"#).unwrap();
-    for book in [&recursive, &native] {
+    for book in [&unsupported, &native] {
         store.save_worldbook(book).unwrap();
     }
     let runtime = Runtime::new(store.clone());
     let mut session = runtime
         .create_session(
-            &target(store.as_ref(), vec![recursive.id().into()]),
+            &target(store.as_ref(), vec![unsupported.id().into()]),
             None,
             ProviderConfig::default(),
         )
@@ -368,21 +370,15 @@ async fn unsupported_rules_require_explicit_acceptance_and_native_books_remain_a
             .unwrap()
             .warnings
             .iter()
-            .any(|warning| warning.contains("recursive_scanning"))
+            .any(|warning| warning.contains("unsupported_lore_position"))
     );
     let mut configuration = session.configuration().unwrap();
     configuration.worldbook_ids = vec![native.id().into()];
     store
         .configure_session(&session.id, session.version, configuration)
         .unwrap();
-    assert_eq!(
-        runtime
-            .inspect(&session.id, "Next.")
-            .await
-            .unwrap_err()
-            .code,
-        "unsupported_worldbook_profile"
-    );
+    let plan = runtime.inspect(&session.id, "Next.").await.unwrap();
+    assert!(plan.sections.iter().any(|s| s.text == "KEEP"));
     assert_eq!(
         store.worldbook(native.id()).unwrap().export_original(),
         native.export_original()
@@ -454,4 +450,238 @@ async fn selected_archives_have_a_total_byte_limit() {
         "worldbook_selection_limit"
     );
     assert!(store.list("session").unwrap().is_empty());
+}
+
+fn matches(book: Value, messages: &[&str]) -> Vec<String> {
+    rustytavern::prompt::matching_lore(
+        &book,
+        &messages.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+        "Lumen",
+        "Alex",
+    )
+    .into_iter()
+    .map(|e| e.content)
+    .collect()
+}
+
+#[test]
+fn regex_and_literal_keys_respect_case_filters_and_empty_lists() {
+    let book = json!({"entries":[
+        {"keys":["^harbo(u)?r [0-9]+$"],"use_regex":true,"selective":true,"secondary_keys":[],"content":"raw"},
+        {"keys":["/harbo(u)?r/i"],"selective":true,"secondary_keys":["/\\d+$/"],"content":"slash"},
+        {"keys":["harbo.r"],"content":"literal"},
+        {"keys":["harbo.r"],"extensions":{"use_regex":true},"case_sensitive":true,"content":"case"},
+        {"keys":["harbour","["],"use_regex":true,"content":"invalid"},
+        {"keys":["/HARBOUR(?= 7)/"],"content":"ahead"},
+        {"keys":["/HARBOUR/"],"enabled":false,"content":"disabled"},
+        {"keys":["our"],"extensions":{"match_whole_words":true},"content":"word"}
+    ]});
+    assert_eq!(
+        matches(book.clone(), &["HARBOUR 7"]),
+        ["raw", "slash", "ahead"]
+    );
+    assert_eq!(matches(book, &["harbour 8"]), ["raw", "slash", "case"]);
+}
+
+#[test]
+fn native_world_info_supports_all_four_filter_modes() {
+    for (scan, expected) in [
+        ("fog", vec!["1", "2"]),
+        ("fog red", vec!["0", "2"]),
+        ("fog red blue", vec!["0", "3"]),
+    ] {
+        let mut book = json!({"entries":{}});
+        for mode in 0..=3 {
+            book["entries"][mode.to_string()] = json!({"key":["fog"],"selective":true,"keysecondary":["red","/bl.e/i"],"selectiveLogic":mode,"content":mode.to_string()});
+        }
+        assert_eq!(matches(book, &[scan]), expected);
+    }
+}
+
+#[test]
+fn recursion_respects_groups_depth_timing_and_limits() {
+    let mut book = json!({"recursive_scanning":true,"entries":[
+        {"keys":["tide"],"content":"harbor","extensions":{"scan_depth":1}},
+        {"keys":["harbor"],"content":"tower","extensions":{"prevent_recursion":true}},
+        {"keys":["tower"],"content":"hidden"},
+        {"keys":["harbor"],"content":"excluded","extensions":{"exclude_recursion":true}},
+        {"constant":true,"content":"never","extensions":{"probability":0}},
+        {"constant":true,"content":"low","extensions":{"group":"one"}},
+        {"constant":true,"content":"high","extensions":{"group":"one","group_override":true}},
+        {"keys":["/f.g/i"],"content":"late","extensions":{"delay_until_recursion":2}}
+    ]});
+    assert_eq!(
+        matches(book.clone(), &["FOG tide"]),
+        ["harbor", "tower", "high", "late"]
+    );
+    assert_eq!(matches(book.clone(), &["tide", "calm"]), ["high"]);
+    book["max_recursion_steps"] = json!(1);
+    assert_eq!(matches(book, &["tide"]), ["harbor", "high"]);
+}
+
+#[test]
+fn priority_and_budget_apply_before_insertion() {
+    let book = json!({"token_budget":3,"entries":[
+        {"keys":["fog"],"content":"low","priority":0},
+        {"keys":["fog"],"content":"top","priority":1},
+        {"constant":true,"content":"always","extensions":{"ignore_budget":true}}
+    ]});
+    assert_eq!(matches(book, &["fog"]), ["top", "always"]);
+}
+
+#[tokio::test]
+async fn native_filters_outlets_and_card_macros_reach_the_provider() {
+    let store = Arc::new(SqliteStore::memory().unwrap());
+    let native=WorldBook::import(br#"{"entries":{
+        "0":{"uid":10,"key":["/Alex/i"],"matchPersonaDescription":true,"content":"Persona"},
+        "1":{"uid":11,"key":["keeper"],"matchCharacterDescription":true,"content":"Card"},
+        "2":{"uid":12,"constant":true,"content":"Other","characterFilter":{"names":["Other"]}},
+        "3":{"uid":13,"constant":true,"content":"Light","position":7,"outletName":"weather"},
+        "4":{"uid":14,"constant":true,"content":"Only on continue","triggers":["continue"]},
+        "5":{"uid":15,"constant":true,"content":"{{CHAR}} sees {{user}}","position":4,"role":1,"depth":0}
+    }}"#).unwrap();
+    store.save_worldbook(&native).unwrap();
+    let mut input = target(store.as_ref(), vec![native.id().into()]);
+    input.options.main_instruction = "Rules".into();
+    let mut doc = store.card(&input.character_id).unwrap().document;
+    doc["data"]["nickname"] = json!("Mira");
+    doc["data"]["system_prompt"] = json!("{{original}} {{outlet::{{pick::weather}}}}.");
+    doc["data"]["mes_example"] = json!("Lumen: My name is {{char}}.");
+    doc["data"]["description"] = json!("{{char}} is the keeper.");
+    doc["data"]["extensions"]["depth_prompt"] =
+        json!({"role":"assistant","depth":1,"prompt":"Remember {{USER}}."});
+    let card = Card::import(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    store.save_card(&card).unwrap();
+    input.character_id = card.id;
+    let capture = Arc::new(Mutex::new(Vec::new()));
+    let runtime = Runtime::new(store.clone()).with_provider(recorder(&capture));
+    let session = runtime
+        .create_session(
+            &input,
+            Some("Hi {{user}} from {{CHAR}}."),
+            ProviderConfig::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        store.history(&session.id).unwrap()[0].text,
+        "Hi Alex from Mira."
+    );
+    let plan = runtime.inspect(&session.id, "Fog").await.unwrap();
+    let texts = plan
+        .sections
+        .iter()
+        .map(|s| s.text.as_str())
+        .collect::<Vec<_>>();
+    for expected in [
+        "Rules Light.",
+        "Mira is the keeper.",
+        "My name is Mira.",
+        "Card",
+        "Remember Alex.",
+        "Mira sees Alex",
+    ] {
+        assert!(texts.contains(&expected), "{texts:?}");
+    }
+    for excluded in ["Only on continue", "Other", "Light"] {
+        assert!(!texts.contains(&excluded));
+    }
+    let generation = runtime
+        .start(&session.id, "Fog", None, ProviderConfig::default())
+        .await
+        .unwrap()
+        .wait()
+        .await
+        .unwrap();
+    assert_eq!(
+        runtime.replay(&generation.id).await.unwrap().prepared.body,
+        capture.lock().unwrap()[0]
+    );
+}
+
+#[test]
+fn a_saved_card_with_old_regex_diagnostics_runs_without_reimport() {
+    let mut document = Card::import(include_bytes!("fixtures/synthetic/card-v3.json"))
+        .unwrap()
+        .document;
+    document["data"]["character_book"] = json!({"entries":[
+        {"keys":["lantern","[[Event:light]]"],"selective":true,"secondary_keys":[],"use_regex":true,"content":"Light","extensions":{"position":4,"depth":1,"sticky":5,"probability":100,"selectiveLogic":0}}
+    ]});
+    let current = Card::import(&serde_json::to_vec(&document).unwrap()).unwrap();
+    let mut old = serde_json::to_value(&current).unwrap();
+    old["diagnostics"].as_array_mut().unwrap().push(json!({"code":"unsupported_lore_rule","field":"data.character_book.entries.0.use_regex","severity":"unsupported"}));
+    let store = SqliteStore::memory().unwrap();
+    let legacy: Card = serde_json::from_value(old).unwrap();
+    store.save_card(&legacy).unwrap();
+    let refreshed = store.card(&current.id).unwrap();
+    assert_eq!(refreshed.diagnostics, current.diagnostics);
+    assert_eq!(refreshed.export_original(), current.export_original());
+    assert_eq!(
+        store.list("card").unwrap()[0]["diagnostics"],
+        json!(current.diagnostics)
+    );
+    refreshed.ensure_compatible(false).unwrap();
+    let book = &refreshed.data()["character_book"];
+    assert!(matches(book.clone(), &["Hello."]).is_empty());
+    assert_eq!(matches(book.clone(), &["lantern", "Calm."]), ["Light"]);
+    assert_eq!(matches(book.clone(), &["[[Event:light]]"]), ["Light"]);
+}
+
+#[test]
+fn decorators_change_conditions_and_hide_recursive_keys() {
+    let book = json!({"recursive_scanning":true,"entries":[
+        {"keys":["storm"],"content":"@@additional_keys sea,shore\n@@exclude_keys sunny\nClouds{{hidden_key:wind}}"},
+        {"keys":["wind"],"content":"@@depth 1\n@@role user\nGale"},
+        {"constant":true,"content":"@@dont_activate\nHidden"}
+    ]});
+    assert_eq!(matches(book.clone(), &["storm at sea"]), ["Clouds", "Gale"]);
+    assert!(matches(book.clone(), &["storm"]).is_empty());
+    assert!(matches(book, &["sunny storm at sea"]).is_empty());
+}
+
+#[test]
+fn minimum_activations_and_group_scores_respect_scan_settings() {
+    let book = json!({"scan_depth":1,"min_activations":1,"entries":[
+        {"keys":["wind"],"content":"One","extensions":{"group":"weather","group_override":true,"use_group_scoring":true}},
+        {"keys":["wind","rain"],"content":"Two","extensions":{"group":"weather","use_group_scoring":true}}
+    ]});
+    assert_eq!(matches(book, &["wind and rain", "fog"]), ["Two"]);
+    let named = json!({"entries":{"1":{"key":["/\\x01{{user}}: fog/i"],"content":"Named"}}});
+    assert_eq!(matches(named, &["Fog"]), ["Named"]);
+}
+
+#[test]
+fn macros_preserve_escaped_text_and_replay_choices() {
+    use rustytavern::prompt::expand;
+    let text = r"\{{user}} {{CHAR}} {{roll 2d1+3}} {{reverse:abc}} {{// comment}}{{comment:note}}{{pick::a::b}}";
+    let result = expand(text, "Lumen", "Alex", None);
+    assert!(result == "{{user}} Lumen 5 cba a" || result == "{{user}} Lumen 5 cba b");
+    assert_eq!(result, expand(text, "Lumen", "Alex", None));
+    assert_eq!(
+        expand(
+            "{{reverse:{{char}}}}{{space::2}}{{pick::{{user}}}}",
+            "Lumen",
+            "Alex",
+            None
+        ),
+        "nemuL  Alex"
+    );
+    assert_eq!(
+        expand("{{pick::{{user}}}}", "Lumen", "{{char}}", None),
+        "{{char}}"
+    );
+}
+
+#[test]
+fn vector_entries_can_match_without_keywords_and_still_obey_filters() {
+    let book = json!({"scan_depth":0,"entries":{
+        "a":{"content":"The lighthouse beacon","vectorized":true},
+        "b":{"content":"The lighthouse beacon","vectorized":true,"probability":0},
+        "c":{"content":"The lighthouse beacon","vectorized":true,"triggers":["continue"]}
+    }});
+    assert_eq!(
+        matches(book.clone(), &["lighthouse beacon"]),
+        ["The lighthouse beacon"]
+    );
+    assert!(matches(book, &["clear weather"]).is_empty());
 }

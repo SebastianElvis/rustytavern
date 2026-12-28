@@ -7,6 +7,9 @@ export type Card = {
   name: string
   description: string
   embedded_book?: string
+  tags?: string[]
+  creator?: string
+  favorite?: boolean
   first_mes: string
   alternates?: string[]
   format: string
@@ -46,7 +49,7 @@ export type Home = {
   cards: Card[]
   removed_cards: Pick<Card, "id" | "name" | "format">[]
   personas: Item[]
-  books: (Item & {count: number})[]
+  books: (Item & { count: number })[]
   sessions: Summary[]
   installed: Data[]
 }
@@ -56,21 +59,13 @@ export function active(g?: Data) {
   return g?.status === "prepared" || g?.status === "streaming"
 }
 export async function request(path: string, body?: unknown, signal?: AbortSignal) {
-  const token = sessionStorage.getItem("access")
   const r = await fetch(api + path, {
     signal,
     method: body === undefined ? "GET" : "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: "Bearer " + token } : {}),
-    },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   })
   if (!r.ok) {
-    if (r.status === 401) {
-      sessionStorage.removeItem("access")
-      throw Error("Open this chat again with rtcli web.")
-    }
     const data = await r.json().catch(() => null)
     const failure = new Error(data?.message ?? "The server could not complete the request.")
     throw Object.assign(failure, { code: data?.code, detail: data?.detail, status: r.status })
@@ -79,15 +74,6 @@ export async function request(path: string, body?: unknown, signal?: AbortSignal
 }
 export async function call<T = Data>(path: string, data?: unknown, signal?: AbortSignal): Promise<T> {
   return (await request(path, data, signal)).json()
-}
-export async function connect() {
-  if (location.hash) {
-    const code = location.hash.slice(1)
-    history.replaceState(null, "", "/")
-    const pair = await call("pair", { code })
-    sessionStorage.setItem("access", pair.token)
-  }
-  return call<Home>("bootstrap")
 }
 export async function events(path: string, onEvent: (v: Data) => void, signal: AbortSignal) {
   const r = await request(path + "/events", undefined, signal)

@@ -1,20 +1,18 @@
-//! The module keeps the long-term memory of a chat: a rolling summary and a list of facts.
-//! The summary belongs to one chat branch. The facts belong to one character and one persona.
-//! The model updates both after each `memory_interval` new messages. The user can edit both.
-
+//! Each chat owns its summary, facts and revision history.
+mod compaction;
+pub use compaction::{batch, compact_count, request, tokens};
+pub mod vectors;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::session::{
     Message, Role, Session,
-    prompt::{Contribution, Retention},
+    prompt::{MemoryPosition, MemorySettings, PromptPlan, Section},
     store::StoreBackend,
 };
-use rustytavern_core::{Error, Result};
+use rustytavern_core::{Error, Result, digest};
 
-/// The store namespace of the memory records.
 pub const NAMESPACE: &str = "rustytavern.memory";
-/// One update reads at most this number of message bytes. A later update reads the rest.
 const MAX_INPUT_BYTES: usize = 48 * 1024;
 const MAX_SUMMARY_BYTES: usize = 16 * 1024;
 const MAX_FACTS: usize = 40;
@@ -23,158 +21,274 @@ const MAX_FACTS: usize = 40;
 #[serde(default)]
 pub struct Memory {
     pub summary: String,
-    /// The last message that the summary covers.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub through: Option<String>,
     pub facts: Vec<String>,
 }
 
-fn keys(session: &Session) -> [String; 2] {
-    [
-        format!("session:{}", session.id),
-        format!("facts:{}:{}", session.character_id, session.persona_id),
-    ]
+pub fn legacy_facts(store: &dyn StoreBackend, session: &Session) -> Result<Vec<String>> {
+    let key = facts_key(session);
+    match store.state_read(NAMESPACE, &key)? {
+        Some(v) => Ok(serde_json::from_value(v["facts"].clone())?),
+        None => Ok(Vec::new()),
+    }
+}
+
+fn facts_key(session: &Session) -> String {
+    format!("facts:{}:{}", session.character_id, session.persona_id)
+}
+
+fn prefix(history: &[Message], through: Option<&str>) -> Option<String> {
+    let count = match through {
+        None => 0,
+        Some(id) => history.iter().position(|m| m.id == id)? + 1,
+    };
+    Some(digest(
+        history[..count]
+            .iter()
+            .map(|m| m.id.as_str())
+            .collect::<Vec<_>>()
+            .join("\n")
+            .as_bytes(),
+    ))
+}
+
+/// The store keeps each checkpoint in a separate state revision.
+pub struct Checkpoint {
+    pub memory: Memory,
+    pub revision: i64,
+    pub previous: i64,
+}
+
+impl Checkpoint {
+    pub fn read(
+        store: &dyn StoreBackend,
+        session: &Session,
+        history: &[Message],
+        restore: bool,
+    ) -> Result<Self> {
+        let key = format!("session:{}", session.id);
+        let mut record = store.state_record(NAMESPACE, &key)?;
+        let revision = record.as_ref().map_or(0, |r| r.0);
+        let mut result: Option<Self> = None;
+        let mut skip = restore;
+        while let Some((index, value)) = record {
+            let mut memory: Memory = serde_json::from_value(value.clone())?;
+            let version = value.get("schema_version");
+            if version.is_some_and(|v| v != 2) {
+                return Err(Error::new(
+                    "unsupported_memory_version",
+                    "The memory requires another version.",
+                ));
+            }
+            let mut previous = value["previous"]
+                .as_i64()
+                .unwrap_or(index - 1)
+                .clamp(0, index - 1);
+            let through = memory.through.as_deref();
+            let valid = if version.is_some() {
+                prefix(history, through).is_some_and(|hash| value["prefix"] == hash)
+            } else {
+                // A hidden ancestor breaks the parent chain of a legacy summary.
+                through.is_none_or(|id| {
+                    history
+                        .iter()
+                        .take_while(|m| {
+                            m.parent_id
+                                .as_ref()
+                                .is_none_or(|p| !session.hidden.contains(p))
+                        })
+                        .any(|m| m.id == id)
+                })
+            };
+            if valid {
+                if skip {
+                    skip = false;
+                } else if let Some(mut found) = result {
+                    found.previous = index;
+                    return Ok(found);
+                } else {
+                    // Version 1 wrote the matching facts immediately after each summary.
+                    if version.is_none()
+                        && let Some((name, facts)) =
+                            store.state_following(NAMESPACE, &key, index)?
+                        && name == facts_key(session)
+                    {
+                        memory.facts = serde_json::from_value(facts["facts"].clone())?;
+                    }
+                    result = Some(Self {
+                        memory,
+                        revision,
+                        previous: 0,
+                    });
+                }
+            } else {
+                // A restore on another branch must not skip this branch's revisions.
+                previous = index - 1;
+            }
+            if previous == 0 {
+                break;
+            }
+            record = store.state_before(NAMESPACE, &key, previous + 1)?;
+        }
+        if restore && result.is_none() {
+            return Err(Error::new(
+                "no_previous_memory",
+                "This branch has no earlier memory.",
+            ));
+        }
+        Ok(result.unwrap_or(Self {
+            memory: Memory::default(),
+            revision,
+            previous: 0,
+        }))
+    }
+    pub fn save(
+        &self,
+        store: &dyn StoreBackend,
+        session: &Session,
+        history: &[Message],
+        restore: bool,
+    ) -> Result<usize> {
+        let mut value = json!(self.memory);
+        let hash = prefix(history, self.memory.through.as_deref()).ok_or_else(|| {
+            Error::new(
+                "session_conflict",
+                "The summary no longer matches this branch.",
+            )
+        })?;
+        value["schema_version"] = json!(2);
+        value["prefix"] = json!(hash);
+        let previous = if restore {
+            self.previous
+        } else {
+            self.revision
+        };
+        value["previous"] = json!(previous);
+        store.save_memory(session, self.revision, &value)
+    }
 }
 
 impl Memory {
-    /// The function reads the memory of a session.
     pub fn load(store: &dyn StoreBackend, session: &Session) -> Result<Self> {
-        let [chat, facts] = keys(session);
-        let mut memory: Self = match store.state_read(NAMESPACE, &chat)? {
-            Some(value) => serde_json::from_value(value)?,
-            None => Self::default(),
-        };
-        memory.facts = match store.state_read(NAMESPACE, &facts)? {
-            Some(value) => serde_json::from_value(value["facts"].clone())?,
-            None => Vec::new(),
-        };
+        Self::for_history(store, session, &visible(store, session)?)
+    }
+    pub fn for_history(
+        store: &dyn StoreBackend,
+        session: &Session,
+        history: &[Message],
+    ) -> Result<Self> {
+        let settings = session.options.memory_settings();
+        if !settings.enabled {
+            return Ok(Self::default());
+        }
+        let mut memory = Checkpoint::read(store, session, history, false)?.memory;
+        if !settings.facts {
+            memory.facts.clear();
+        }
         Ok(memory)
     }
     pub fn save(&self, store: &dyn StoreBackend, session: &Session) -> Result<()> {
-        let [chat, facts] = keys(session);
-        store.state_write(
-            NAMESPACE,
-            &chat,
-            &json!({"summary":self.summary,"through":self.through}),
-        )?;
-        store.state_write(NAMESPACE, &facts, &json!({"facts":self.facts}))?;
-        Ok(())
+        let history = visible(store, session)?;
+        let mut checkpoint = Checkpoint::read(store, session, &history, false)?;
+        checkpoint.memory = self.clone();
+        checkpoint.save(store, session, &history, false).map(|_| ())
     }
-    /// The method drops a summary of another branch. The summary then covers no message.
-    pub fn current(mut self, history: &[Message]) -> Self {
-        let known = self
-            .through
-            .as_ref()
-            .is_some_and(|id| history.iter().any(|m| &m.id == id));
-        if !known {
-            self.summary.clear();
-            self.through = None;
-        }
-        self
-    }
-    /// The method returns the messages after the summary.
     pub fn pending<'a>(&self, history: &'a [Message]) -> &'a [Message] {
         let start = self
             .through
             .as_ref()
             .and_then(|id| history.iter().position(|m| &m.id == id))
-            .map_or(0, |index| index + 1);
+            .map_or(0, |i| i + 1);
         &history[start..]
     }
     pub fn is_empty(&self) -> bool {
         self.summary.is_empty() && self.facts.is_empty()
     }
-    /// The method returns the prompt sections before the history.
-    pub fn contributions(&self) -> Vec<Contribution> {
-        let facts = self
-            .facts
-            .iter()
-            .map(|fact| format!("- {fact}"))
-            .collect::<Vec<_>>()
-            .join("\n");
-        [
-            (
+    pub fn inject(&self, plan: &mut PromptPlan, settings: &MemorySettings) -> Result<()> {
+        let mut sections = Vec::new();
+        if !self.summary.is_empty() {
+            sections.push(section(
                 "summary",
-                "[Summary of the earlier conversation]",
-                &self.summary,
-            ),
-            ("facts", "[Facts to remember]", &facts),
-        ]
-        .into_iter()
-        .filter(|(_, _, text)| !text.is_empty())
-        .enumerate()
-        .map(|(priority, (id, title, text))| Contribution {
-            plugin_id: "memory".into(),
-            section_id: id.into(),
-            slot: "before_history".into(),
-            priority: priority as i32,
-            role: Role::System,
-            text: format!("{title}\n{text}"),
-            provenance: json!({"source":"memory"}),
-            retention: Retention::Optional,
-        })
-        .collect()
+                settings.template.replace("{{summary}}", &self.summary),
+                settings.role.clone(),
+            ));
+        }
+        if settings.facts && !self.facts.is_empty() {
+            sections.push(section(
+                "facts",
+                format!("[Facts to remember]\n- {}", self.facts.join("\n- ")),
+                settings.role.clone(),
+            ));
+        }
+        insert(plan, sections, settings.position, settings.depth)
     }
 }
 
-/// The function returns the messages for one update: the oldest pending messages up to the byte limit.
-pub fn batch(pending: &[Message]) -> &[Message] {
-    let mut bytes = 0;
-    let count = pending
-        .iter()
-        .take_while(|m| {
-            bytes += m.text.len();
-            bytes <= MAX_INPUT_BYTES
-        })
-        .count();
-    &pending[..count.max(1).min(pending.len())]
+fn section(id: &str, text: String, role: Role) -> Section {
+    Section {
+        id: format!("plugin:memory:{id}"),
+        role,
+        source: "memory".into(),
+        mandatory: false,
+        units: text.len() + 4,
+        text,
+    }
+}
+fn insert(
+    plan: &mut PromptPlan,
+    sections: Vec<Section>,
+    position: MemoryPosition,
+    depth: usize,
+) -> Result<()> {
+    let chat = |s: &Section| s.source == "history" || s.id == "current_user";
+    let first = || {
+        plan.sections
+            .iter()
+            .position(chat)
+            .unwrap_or(plan.sections.len())
+    };
+    let at = match position {
+        MemoryPosition::BeforeMain => 0,
+        MemoryPosition::AfterMain => plan
+            .sections
+            .iter()
+            .position(|s| s.id == "main")
+            .map_or(0, |i| i + 1),
+        MemoryPosition::BeforeHistory => first(),
+        MemoryPosition::Depth if depth == 0 => plan
+            .sections
+            .iter()
+            .rposition(chat)
+            .map_or_else(first, |i| i + 1),
+        MemoryPosition::Depth => plan
+            .sections
+            .iter()
+            .enumerate()
+            .rev()
+            .filter(|(_, s)| chat(s))
+            .nth(depth - 1)
+            .map_or_else(first, |(i, _)| i),
+    };
+    plan.sections.splice(at..at, sections);
+    plan.refresh()
 }
 
-/// The function returns the instruction and the input of an update.
-pub fn request(memory: &Memory, messages: &[Message], names: &[String; 2]) -> [String; 2] {
-    let [character, user] = names;
-    let instruction = format!(
-        "You keep the long-term memory of a roleplay chat between {character} and {user}.
-Read the current memory and the new messages. Then write the updated memory in this format:
-<summary>
-The story so far in at most 400 words. Keep names, places, relationships, promises, and open plot threads. Use the past tense.
-</summary>
-<facts>
-- One lasting fact about {user}, {character}, or their relationship on each line.
-</facts>
-Keep each current fact that is still true. Remove each fact that the new messages make false. Write at most {MAX_FACTS} facts. Write only the memory."
-    );
-    let or_none = |text: String| {
-        if text.is_empty() {
-            "(none)".into()
-        } else {
-            text
-        }
-    };
-    let facts = memory
-        .facts
+pub fn words(messages: &[Message]) -> usize {
+    messages
         .iter()
-        .map(|fact| format!("- {fact}"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let lines = messages
-        .iter()
-        .map(|m| {
-            let speaker = match m.role {
-                Role::User => user,
-                Role::Assistant => character,
-                Role::System => "System",
-            };
-            format!("{speaker}: {}", m.text)
-        })
-        .collect::<Vec<_>>()
-        .join("\n\n");
-    let input = format!(
-        "Current summary:\n{}\n\nCurrent facts:\n{}\n\nNew messages:\n{lines}",
-        or_none(memory.summary.clone()),
-        or_none(facts)
-    );
-    [instruction, input]
+        .map(|m| m.text.split_whitespace().count())
+        .sum()
+}
+
+pub fn ready(session: &Session, pending: &[Message]) -> bool {
+    let options = session.options.memory_settings();
+    let interval = session.options.memory_interval();
+    options.enabled
+        && !options.paused
+        && (interval > 0 && pending.len() >= interval
+            || options.word_interval > 0 && words(pending) >= options.word_interval
+            || options.token_interval > 0 && tokens(pending) >= options.token_interval as u64)
 }
 
 fn tag<'a>(text: &'a str, name: &str) -> Option<&'a str> {
@@ -221,13 +335,9 @@ pub fn parse(reply: &str, previous: &Memory, through: &str) -> Result<Memory> {
 /// The function reports whether the memory of a session needs an update.
 pub fn due(store: &dyn StoreBackend, session: &str) -> Result<bool> {
     let session = store.session(session)?;
-    let interval = session.options.memory_interval();
-    if interval == 0 {
-        return Ok(false);
-    }
     let history = visible(store, &session)?;
-    let memory = Memory::load(store, &session)?.current(&history);
-    Ok(memory.pending(&history).len() >= interval)
+    let memory = Memory::for_history(store, &session, &history)?;
+    Ok(ready(&session, memory.pending(&history)))
 }
 
 /// The function returns the history of the selected branch without the hidden messages.
@@ -249,28 +359,6 @@ mod tests {
             text: text.into(),
             generation_id: None,
         }
-    }
-
-    #[test]
-    fn a_summary_of_another_branch_covers_no_message() {
-        let history = [
-            message("a", Role::Assistant, "Hi."),
-            message("b", Role::User, "Hello."),
-        ];
-        let memory = Memory {
-            summary: "Old.".into(),
-            through: Some("x".into()),
-            facts: vec!["Fact.".into()],
-        }
-        .current(&history);
-        assert_eq!(memory.summary, "");
-        assert_eq!(memory.pending(&history).len(), 2);
-        assert_eq!(memory.facts, ["Fact."]);
-        let memory = Memory {
-            through: Some("a".into()),
-            ..memory
-        };
-        assert_eq!(memory.pending(&history)[0].id, "b");
     }
 
     #[test]

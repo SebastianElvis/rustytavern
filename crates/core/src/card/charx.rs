@@ -21,7 +21,7 @@ fn limit() -> Error {
     )
 }
 
-fn path(name: &str) -> Result<()> {
+pub(super) fn path(name: &str) -> Result<()> {
     if name.len() > 1024
         || name.contains(['\\', ':'])
         || name.chars().any(char::is_control)

@@ -2420,6 +2420,7 @@ dependencies = [
  "reqwest",
  "rig-agent",
  "rig-core",
+ "rig-memory",
  "rig-reqwest",
  "rustytavern-core",
  "rustytavern-session",
@@ -2454,6 +2455,7 @@ dependencies = [
 name = "rustytavern-session"
 version = "0.1.0"
 dependencies = [
+ "fancy-regex",
  "rusqlite",
  "rustytavern-core",
  "serde",

@@ -10,6 +10,7 @@ description = "Sessions, prompt compilation, and durable SQLite storage."
 
 [dependencies]
 rustytavern-core = { workspace = true, features = ["sqlite"] }
+fancy-regex.workspace = true
 rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true

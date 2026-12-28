@@ -8,7 +8,7 @@ use rustytavern::{
     provider::{ProviderConfig, ProviderKind},
     runtime::{
         GenerationHandle,
-        memory::{self, Memory},
+        memory::{self, Checkpoint},
     },
     session::{Persona, Session},
     store::now_ms,
@@ -737,42 +737,96 @@ pub(crate) async fn execute(
                     .update_memory(&session, !if_due, cancellation)
                     .await?,
             )?,
-            MemoryCommand::Show { session } => {
-                let target = app.store.session(&session)?;
-                let history = memory::visible(app.store.as_ref(), &target)?;
-                let current = Memory::load(app.store.as_ref(), &target)?.current(&history);
-                let pending = current.pending(&history).len();
-                output.write(&json!({"memory":current,"pending":pending,"total":history.len(),"due":memory::due(app.store.as_ref(),&session)?,"interval":target.options.memory_interval()}))?;
-            }
-            MemoryCommand::Edit {
+            MemoryCommand::Configure {
                 session,
-                summary,
-                facts,
+                interval,
+                settings,
             } => {
                 let target = app.store.session(&session)?;
-                let history = memory::visible(app.store.as_ref(), &target)?;
-                let mut current = Memory::load(app.store.as_ref(), &target)?.current(&history);
-                if let Some(summary) = summary {
-                    current.through = (!summary.trim().is_empty())
-                        .then(|| {
+                let mut config = target.configuration()?;
+                let mut options = json!(config.options.memory_settings());
+                let changes: serde_json::Map<String, Value> = serde_json::from_str(&settings)?;
+                options.as_object_mut().unwrap().extend(changes);
+                config.options.memory = Some(serde_json::from_value(options)?);
+                if interval.is_some() {
+                    config.options.memory_interval = interval;
+                }
+                let updated = app
+                    .store
+                    .configure_session(&session, target.version, config)?;
+                output.write(&json!({"version":updated.version,"settings":updated.options.memory_settings(),"interval":updated.options.memory_interval()}))?;
+            }
+            MemoryCommand::Index { session } => {
+                let target = app.store.session(&session)?;
+                let indexed = memory::vectors::index(
+                    app.store.as_ref(),
+                    &target,
+                    &app.credentials(),
+                    cancellation,
+                )
+                .await?;
+                output.write(&json!({"indexed":indexed}))?;
+            }
+            MemoryCommand::Purge { session } => {
+                server
+                    .store
+                    .checked(expected_version, None)
+                    .purge_vectors(&session)?;
+                output.write(&json!({"purged":true}))?;
+            }
+            MemoryCommand::Show { session } => {
+                let target = app.store.session(&session)?;
+                let store = app.store.as_ref();
+                let history = memory::visible(store, &target)?;
+                let checkpoint = Checkpoint::read(store, &target, &history, false)?;
+                let pending = checkpoint.memory.pending(&history);
+                let (indexed, chunks) = memory::vectors::stats(store, &target, &history)?;
+                output.write(&json!({"version":target.version,"memory":checkpoint.memory,"pending":pending.len(),"words":memory::words(pending),"tokens":memory::tokens(pending),"total":history.len(),
+                    "due":memory::ready(&target,pending),"interval":target.options.memory_interval(),"settings":target.options.memory_settings(),
+                    "revision":checkpoint.revision,"can_restore":checkpoint.previous>0,"indexed":indexed,"chunks":chunks,
+                    "has_vectors":server.store.has_vectors(&session)?,"legacy_facts":memory::legacy_facts(store,&target)?}))?;
+            }
+            MemoryCommand::Restore {
+                ref session,
+                revision,
+            }
+            | MemoryCommand::Edit {
+                ref session,
+                revision,
+                ..
+            } => {
+                let target = app.store.session(session)?;
+                let store = app.store.as_ref();
+                let history = memory::visible(store, &target)?;
+                let restore = matches!(command, MemoryCommand::Restore { .. });
+                let mut checkpoint = Checkpoint::read(store, &target, &history, restore)?;
+                if revision.is_some_and(|r| r != checkpoint.revision) {
+                    return Err(crate::stale());
+                }
+                if let MemoryCommand::Edit { summary, facts, .. } = command {
+                    let current = &mut checkpoint.memory;
+                    if let Some(summary) = summary {
+                        current.through = if summary.trim().is_empty() {
+                            None
+                        } else {
                             current
                                 .through
                                 .clone()
-                                .or(history.last().map(|m| m.id.clone()))
-                        })
-                        .flatten();
-                    current.summary = summary.trim().to_owned();
+                                .or_else(|| history.last().map(|m| m.id.clone()))
+                        };
+                        current.summary = summary.trim().to_owned();
+                    }
+                    if let Some(facts) = facts {
+                        current.facts = facts
+                            .lines()
+                            .map(|line| line.trim().trim_start_matches(['-', '*']).trim())
+                            .filter(|line| !line.is_empty())
+                            .map(str::to_owned)
+                            .collect();
+                    }
                 }
-                if let Some(facts) = facts {
-                    current.facts = facts
-                        .lines()
-                        .map(|line| line.trim().trim_start_matches(['-', '*']).trim())
-                        .filter(|line| !line.is_empty())
-                        .map(str::to_owned)
-                        .collect();
-                }
-                current.save(app.store.as_ref(), &target)?;
-                output.write(&json!({"memory":current}))?;
+                checkpoint.save(store, &target, &history, restore)?;
+                output.write(&json!({"memory":checkpoint.memory}))?;
             }
         },
         Command::Config { command } => match command {
