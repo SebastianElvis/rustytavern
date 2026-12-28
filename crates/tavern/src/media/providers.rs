@@ -207,7 +207,7 @@ impl Application {
         }
         let profile = &media.profiles[name];
         self.media_provider(&media, &profile.provider)?
-            .validate_profile(profile, &media)?;
+            .validate_profile(profile, &profile.model, &media)?;
         self.config.media = Some(media);
         Ok(())
     }
@@ -312,27 +312,22 @@ impl Provider {
             ));
         }
         if job.model != p.model
-            && (self.kind != "openuncensored"
-                || job.modality != Image
-                || job.source.is_none()
-                || !job.model.split('/').all(rustytavern_core::valid_id))
-        {
-            return Err(invalid(
-                "Select an OpenUncensored editing model and a reference image.",
-            ));
-        }
-        if p.modality != job.modality
+            && !matches!(
+                self.kind.as_str(),
+                "openrouter" | "openuncensored" | "openai" | "gemini"
+            )
+            || p.modality != job.modality
             || (self.kind == "novelai" && job.seed.is_some_and(|n| n > u32::MAX as u64))
             || (job.source.is_some() && matches!(self.kind.as_str(), "xai" | "venice" | "minimax"))
         {
             return Err(unsupported());
         }
-        self.validate_profile(p, m)
+        self.validate_profile(p, &job.model, m)
     }
-    fn validate_profile(&self, p: &Profile, m: &MediaConfig) -> Result<()> {
+    fn validate_profile(&self, p: &Profile, model: &str, m: &MediaConfig) -> Result<()> {
         if (self.kind == "comfyui") != p.workflow.is_some()
             || (self.kind != "comfyui"
-                && (p.model.is_empty() || !p.model.split('/').all(rustytavern_core::valid_id)))
+                && (model.is_empty() || !model.split('/').all(rustytavern_core::valid_id)))
             || p.duration_seconds
                 .is_some_and(|d| d == 0 || d > m.duration())
             || p.width.is_some() != p.height.is_some()
@@ -346,7 +341,7 @@ impl Provider {
                     self.kind.as_str(),
                     "openrouter" | "openuncensored" | "openai" | "gemini" | "fal" | "comfyui"
                 ))
-            || !self.supports_model(p.modality, &p.model)
+            || !self.supports_model(p.modality, model)
             || (p.modality == Video
                 && self.kind == "openai"
                 && !matches!(p.duration_seconds.unwrap_or(4), 4 | 8 | 12 | 16 | 20))
@@ -610,7 +605,7 @@ impl Provider {
                     return decode(field(&reply["data"][0], "b64_json")?);
                 }
                 _ if j.modality == Image => {
-                    return self.rig_image(p, &prompt, source, j.seed).await;
+                    return self.rig_image(p, j, &prompt, source).await;
                 }
                 "gemini" => {
                     let mut input = json!({"prompt":j.prompt});
@@ -621,7 +616,7 @@ impl Provider {
                     let mut params = json!({"aspectRatio":p.aspect_ratio,"resolution":p.resolution,"durationSeconds":p.duration_seconds,"generateAudio":p.generate_audio,"negativePrompt":j.negative_prompt,"seed":j.seed});
                     params.as_object_mut().unwrap().retain(|_, v| !v.is_null());
                     let reply = json_response(
-                        self.post(&format!("v1beta/models/{}:predictLongRunning", p.model))
+                        self.post(&format!("v1beta/models/{}:predictLongRunning", j.model))
                             .json(&json!({"instances":[input],"parameters":params})),
                     )
                     .await?;
@@ -637,7 +632,7 @@ impl Provider {
                 }
                 "openai" => {
                     let mut form = Form::new()
-                        .text("model", p.model.clone())
+                        .text("model", j.model.clone())
                         .text("prompt", prompt)
                         .text("seconds", p.duration_seconds.unwrap_or(4).to_string())
                         .text("size", size(p).unwrap_or("1280x720".into()));
@@ -765,9 +760,9 @@ impl Provider {
     async fn rig_image(
         &self,
         p: &Profile,
+        job: &MediaJob,
         prompt: &str,
         source: Option<(String, Vec<u8>)>,
-        seed: Option<u64>,
     ) -> Result<Vec<u8>> {
         use rig_core::image_generation::ImageGenerationRequestBuilder;
         let http = rig_reqwest::ReqwestClient::from(self.http.clone());
@@ -776,7 +771,7 @@ impl Provider {
                 GeminiConfig::new(self.key.clone())
                     .with_base_url(self.base.clone())
                     .connect(http)
-                    .image_generation(&p.model)
+                    .image_generation(&job.model)
                     .into()
             } else {
                 let dialect = match self.kind.as_str() {
@@ -789,7 +784,7 @@ impl Provider {
                 OpenAIConfig::with_key(dialect, self.key.clone())
                     .with_base_url(self.base.clone())
                     .connect(http)
-                    .image_generation(&p.model)
+                    .image_generation(&job.model)
                     .into()
             };
         let mut req = ImageGenerationRequestBuilder::new(prompt)
@@ -802,7 +797,7 @@ impl Provider {
                 json!({"aspect_ratio":ratio})
             });
         }
-        if let Some(seed) = seed {
+        if let Some(seed) = job.seed {
             req = req.additional_params(json!({"seed":seed}))
         }
         if let Some((mime, bytes)) = source {

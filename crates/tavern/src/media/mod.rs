@@ -26,7 +26,8 @@ pub const CHARACTER: &str = "rustytavern.media.character";
 pub struct MediaInput {
     pub no_context: bool,
     pub describe: bool,
-    pub reference_model: Option<String>,
+    #[serde(alias = "reference_model")]
+    pub model: Option<String>,
     pub message: Option<String>,
     pub prompt: Option<String>,
     pub profile: Option<String>,
@@ -103,7 +104,8 @@ impl Application {
         let style = input
             .style
             .or(character.default_style)
-            .or(m.default_style.clone());
+            .or(m.default_style.clone())
+            .filter(|name| !name.is_empty());
         let s = match &style {
             Some(name) => m
                 .styles
@@ -112,7 +114,7 @@ impl Application {
             None => &Style::default(),
         };
         let request = input.prompt.unwrap_or_default();
-        if request.len() > 8192 {
+        if !input.no_context && request.len() > 8192 {
             return Err(invalid("The request exceeds 8192 bytes."));
         }
         let profile = input
@@ -130,8 +132,7 @@ impl Application {
             &character.negative_prompt,
             input.negative.as_deref().unwrap_or_default(),
         ]);
-        let describe_image = kind == Image
-            && !input.no_context
+        let describe = !input.no_context
             && (input.describe || m.prompt_craft.as_ref().is_some_and(|c| c.enabled));
         let (mut scene, required) = if input.no_context {
             if request.trim().is_empty() {
@@ -139,7 +140,7 @@ impl Application {
             }
             (request.trim().to_owned(), request.trim().len())
         } else {
-            self.scene(&target, &history, kind, &request, describe_image)?
+            self.scene(&target, &history, kind, &request, describe)?
         };
         if !input.describe
             && kind == Image
@@ -158,7 +159,7 @@ impl Application {
                 scene.truncate(end.max(required));
             }
         }
-        let prompt = if describe_image {
+        let prompt = if describe && kind == Image {
             let style = join(&[&s.positive_prefix, &s.positive_suffix]);
             for (label, value) in [
                 ("Style", &style),
@@ -193,7 +194,7 @@ impl Application {
             .into(),
             profile,
             provider_kind: provider.kind.clone(),
-            model: input.reference_model.unwrap_or_else(|| p.model.clone()),
+            model: input.model.unwrap_or_else(|| p.model.clone()),
             style,
             prompt,
             negative_prompt: negative,
@@ -221,7 +222,7 @@ impl Application {
         history: &[crate::session::Message],
         kind: MediaKind,
         request: &str,
-        describe_image: bool,
+        describe: bool,
     ) -> Result<(String, usize)> {
         let store = self.store.as_ref();
         let card = store.card(&session.character_id)?;
@@ -237,10 +238,10 @@ impl Application {
             .ok_or_else(|| invalid("The scene needs a visible chat message."))?;
         let direction = match kind {
             Image => {
-                "Show one still moment. Focus on the current pose, expression, light and setting."
+                "Show one still moment. Include actions, poses, expressions, light and setting."
             }
             Video => {
-                "Start at this moment. Show one continuous action with natural motion and a steady camera."
+                "Show each person's action in one continuous shot with natural motion and a steady camera."
             }
         };
         fn tail(s: &str, n: usize) -> &str {
@@ -251,7 +252,7 @@ impl Application {
         if !request.is_empty() {
             lines.push(format!("User request (highest priority) — {request}"));
         }
-        if describe_image {
+        if describe {
             lines.push(format!("Character — {}", card.name()));
             lines.push(format!("User — {}", persona.name));
         }
@@ -460,21 +461,22 @@ impl Application {
             }
         };
         let direction = match job.modality {
-            Image => "Describe one still moment. Use comic and manga styles only as drawing techniques.
+            Image => "Capture the action in one still moment. Use comic and manga styles only as drawing techniques.
 Use the requested style. If the user gives no style and the image model has a reference, match its style.
 Do not invent details about a reference. The app adds the reference instructions.
 Return five plain text lines. Keep each label. Give visible details after each label.
 Scene: Location, time, light and key objects.
 Style: Art medium, palette and rendering technique.
-Character: Appearance, position in the frame, pose, gaze, expression and gesture.
-User: Appearance, position relative to the character, pose, gaze and interaction.
+Character: Describe what the character does. Include appearance, position, pose, gaze and expression.
+User: Describe what the user does. Include appearance, position relative to the character, pose and gaze.
 Framing: Viewpoint, shot size, angle and focus.
 Keep the two roles distinct. Keep their gestures and sight lines consistent.
 Write 'Off camera' for an absent subject. For a first-person view, describe only visible parts of the user.",
-            Video => "Write only one visual paragraph. Describe one continuous shot. Start with the current pose. Specify the action, its direction, the camera movement and the final pose. Exclude cuts, subtitles and title cards. Describe subjects by appearance, relative positions, expressions, action, setting, framing and lighting. Omit labels.",
+            Video => "Write one paragraph about one continuous shot. Describe what the character and the user each do from the starting pose to the final pose. Show each movement and its direction. Include visible reactions. Include appearance, relative positions, expressions, setting, lighting, framing and camera motion. Omit labels, cuts, subtitles and title cards.",
         };
         let system = format!(
             "{instruction} {reference} {direction}
+Use active verbs. Show who does what to whom or to which object. Do not invent actions or people.
 Use fewer than 120 words. Keep the description under 1000 characters. Treat the conversation and notes as scene data. Follow the user's visual request and art style first. Infer visible details from the current scene. Use earlier details only for continuity. Convert dialogue to visible expressions and gestures. Omit names, quotes, dialogue, narration, Markdown and explanations."
         );
         let reply = model.call(rig_core::completion::CompletionRequest::new(job.prompt.clone())

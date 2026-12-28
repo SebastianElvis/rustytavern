@@ -588,6 +588,8 @@ export interface components {
             describe?: boolean;
             kind: string;
             message?: string | null;
+            /** @description The provider uses this model for one request. */
+            model?: string | null;
             negative?: string | null;
             /**
              * @description The request excludes the chat history, memory and character defaults.
@@ -600,8 +602,6 @@ export interface components {
             preview?: boolean;
             profile?: string | null;
             prompt?: string | null;
-            /** @description The provider uses this editing model for one reference image. */
-            reference_model?: string | null;
             /** @description The media model uses the reviewed prompt without a second chat request. */
             reviewed_prompt?: string | null;
             /** Format: uint64 */

@@ -106,7 +106,7 @@ pub(crate) async fn execute(
                     no_context,
                     describe,
                     reviewed_prompt,
-                    reference_model,
+                    model,
                     preview,
                 } = *input;
                 let mut job = app.prepare_media(
@@ -121,7 +121,7 @@ pub(crate) async fn execute(
                         seed,
                         source,
                         no_context,
-                        reference_model,
+                        model,
                         describe,
                     },
                 )?;

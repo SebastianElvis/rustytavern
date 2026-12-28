@@ -24,7 +24,7 @@ Install FFmpeg for video. The daemon uses `ffprobe` to check video files.
 - Select **Image**. Enter a change in **Scene description** or leave the field empty.
 - Select **Generate prompt**. The scene description box grows to fit the text. You can edit each line. **Edit scene** restores your original request.
 - The **Scene** and **Style** lines describe the setting, light and art style. The **Framing** line gives the viewpoint and camera angle.
-- The **Character** and **User** lines give separate positions and poses. The model uses **Off camera** for an absent person.
+- The **Character** and **User** lines describe each person’s action, position and pose. The model uses **Off camera** for an absent person.
 - The **Reference** line tells the image model which features to keep. The chat model receives no reference image.
 - Select **Generate image**. The image model receives the edited description and the selected reference. If you skip **Generate prompt**, the app requests a description first.
 - The chat provider can charge for each description. Clear **Include chat context** to send your own prompt without a chat request.
@@ -32,9 +32,9 @@ Install FFmpeg for video. The daemon uses `ffprobe` to check video files.
 - Select **Video**. Use **Generate prompt** to fill **Motion and camera** from the chat. Edit the motion and select **Generate video**.
 - Both forms accept a character portrait or a previous image when the model supports a reference. Select **Upload** to preview a local file. The app adds the file to the chat when you select **Generate image** or **Generate video**.
 - OpenUncensored video requires an image for the first frame. Select a scene image to start with that scene.
-- Select **Regenerate** below a result to request another image or video. The new job uses the saved prompt, model and reference.
-- The app changes the seed if the previous job had one. The app keeps the original result.
-- The media provider can charge for each new result. The app makes no new chat request.
+- Select **Regenerate** to edit the saved prompt, model and reference. You can also change **Avoid** and **Seed** in **Generation options**.
+- The app suggests a new seed if the previous job had one. Select **Generate image** or **Generate video** to add another result to the same message.
+- The app leaves **Include chat context** off for this request. This keeps the saved prompt intact.
 - The message shows the elapsed time. The bar shows the percentage when the provider supplies one. Otherwise, the bar shows activity. Select **Cancel** to stop local work.
 - The provider can charge for each generation. Cancellation stops local work. The provider can still finish and charge for a job.
 
@@ -42,11 +42,11 @@ The user request takes priority. The latest visible message sets the scene.
 The prompt uses up to five earlier messages, the scenario, character and persona descriptions, the current branch summary and saved facts.
 The host omits hidden messages. The host reads only the selected branch through the target message.
 The character and persona share facts across sessions. Those facts can contain details from other branches.
-The image prompt describes one moment. The video prompt describes motion.
+The image prompt captures one moment. The video prompt describes how each person moves and responds.
 The chat model turns dialogue into visible actions and expressions. The prompt asks for a single illustration without lettering.
 The browser selects the character portrait when the card and model support it. The app removes card metadata from the portrait.
-For a text-only [OpenUncensored model](https://openuncensored.com/docs), **Reference model** lists available editing models.
-The editing model applies to one image. The saved profile stays the same. The provider can charge for a reference.
+**Model** starts with the model from the active profile. You can select another model for one request.
+For [OpenUncensored](https://openuncensored.com/docs), select an editing model to use a reference image. The provider can charge for a reference.
 The app checks the length of the final prompt. It ignores Markdown code fences around a description.
 OpenUncensored allows 1500 characters for images and 4000 for videos. Each limit includes the negative prompt.
 Select **No reference** if the model allows an optional reference.
@@ -70,12 +70,12 @@ The command returns a job ID. The daemon continues after the client closes.
 Use `--message ID` for an earlier scene. Use `--source portrait` for the card portrait.
 Use `--source IMAGE_JOB` for an image from this session. The command also accepts an embedded card asset URI.
 Use `--no-context` with `--prompt` to omit chat history, memory and character defaults.
-Use `--profile`, `--style`, `--negative` or `--seed` for one request.
+Use `--profile`, `--model`, `--style`, `--negative` or `--seed` for one request. Use `--style ""` to skip the default style.
 
 The CLI uses local data for a regular preview. Without a rewrite, the media provider receives the scene.
 Use `--describe --preview` to request an image or video prompt from the chat model. This request creates no image job.
 Use `--describe --reviewed-prompt "A red lantern"` to use your edits without another chat request.
-Use `--reference-model qwen-image-3-edit --source portrait` for one OpenUncensored edit.
+Use `--model qwen-image-3-edit --source portrait` for one OpenUncensored edit.
 The job records the final prompt.
 
 The chat model receives no media by default. Sharing sends the file with each new chat message on a branch that shows the attachment.
@@ -624,7 +624,7 @@ The SQLite store saves the character book when you import a card.
 The store also imports compatible JSON worldbooks from CHARX archives.
 The store reuses a character book with the same content. Field order and whitespace do not affect this check. The store retains separate files byte for byte.
 The database upgrade adds books from existing cards to the library.
-The prompt uses the character book once, even when you also select its library copy.
+The chat uses the character book automatically. The prompt includes each matching entry once, even if you select the library copy.
 Select any additional books that you want the chat to use.
 
 ### Web app

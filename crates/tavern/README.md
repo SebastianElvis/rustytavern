@@ -118,8 +118,8 @@ The method checks the profile before it changes the configuration. Call `save_co
 Scene prompts use the last valid memory for the selected message. They respect the summary and fact settings.
 Set `MediaInput::no_context` to omit chat history, memory and character defaults. The request must include a prompt.
 OpenUncensored checks the model operations before image generation. An empty source disables the character reference for one request.
-Use `MediaInput::reference_model` for one OpenUncensored edit. The app removes card metadata from portrait uploads.
-Use `Application::prepare_media` to compose a scene. Set `MediaInput::describe` to keep the scene for the chat model. The model describes a still image or a continuous shot.
+Use `MediaInput::model` to select a model for one request. An empty style omits the default style. The app removes card metadata from portrait uploads.
+Use `Application::prepare_media` to compose a scene. Set `MediaInput::describe` to keep the scene for the chat model. The model describes each person’s action in a still image or a continuous shot.
 Then call `Application::describe_media` before you preview or save the job. Supply an edited prompt to skip the chat request.
 The chat model writes five lines for an image. Each line needs one label from `Scene:`, `Style:`, `Character:`, `User:` and `Framing:`.
 The app removes model reasoning and outer Markdown code fences. It rejects a missing or empty line.
