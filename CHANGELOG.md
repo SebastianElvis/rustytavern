@@ -64,6 +64,7 @@ The project uses [Semantic Versioning](https://semver.org/). Before version 1.0.
 ### Fixed
 
 - The app restores the last valid summary and its facts after a retry or an edit.
+- A new reply no longer interrupts a summary update.
 
 - The app accepts scene descriptions with Markdown code fences or bold image labels.
 - The app checks the final prompt length instead of rejecting replies over 1200 characters.

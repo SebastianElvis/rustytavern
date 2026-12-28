@@ -25,7 +25,7 @@ The vector matcher compares word counts locally. It sends no text to an embeddin
 The `prompt::macros` module expands card text, nested macro arguments and greetings. The same inputs produce the same choices during replay.
 The store refreshes compatibility reports when it reads cards. It keeps the original bytes and revision IDs.
 The prompt options accept version 2 memory settings. The reader maps an absent table to the earlier interval rules.
-The store reads earlier memory revisions. It preserves the write order of legacy summaries and facts. Deleting a chat removes its checkpoints and embeddings.
+The store checks the original branch and the memory revision in one transaction. It preserves the write order of legacy summaries and facts. Deleting a chat removes its checkpoints and embeddings.
 The runtime crate owns generation execution.
 
 ## Verification

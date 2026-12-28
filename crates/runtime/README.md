@@ -11,7 +11,7 @@ The crate runs durable character generations with the [Rig](https://crates.io/cr
 - The `source` module exports public artifact fetching and the Chub and RisuRealm adapters.
 - The `plugin` module exports `RuntimePlugin`, `PluginContext`, `PluginRegistry`, and prompt hooks. The `plugin::process` module hosts external card sources.
 - The `phases` module defines the prompt hook phases.
-- The [memory module](src/memory.rs) saves summaries and facts for each chat. It restores checkpoints on the visible branch.
+- The [memory module](src/memory.rs) saves summaries and facts for each chat. It restores checkpoints on the visible branch. Automatic updates discard obsolete results without a chat error.
 - [Compaction](src/memory/compaction.rs) uses Rig's `CompactionPolicy`, `SummaryState` and `TokenBudget`. Compaction replaces older messages only when the prompt exceeds its budget. Each update reads only the messages after the last valid checkpoint.
 - [Retrieval](src/memory/vectors.rs) compares local word vectors or cached embeddings. Inspection and replay make no embedding requests.
 

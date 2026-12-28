@@ -272,6 +272,8 @@ Each chat keeps its own facts. An old chat with a saved summary record starts wi
 **Copy earlier shared facts** adds the old list to the editor. **Save memory** saves a private copy.
 **Restore previous** restores the earlier summary and facts for the visible branch.
 Each update reads the previous summary, its facts and only the messages after that checkpoint.
+New messages can arrive during an update. The next update includes those messages.
+An automatic update returns `superseded: true` if a branch change or a newer memory edit makes the result obsolete.
 An edit, a retry or a hidden message can invalidate a checkpoint.
 The app then uses the last matching summary and its facts together.
 The app keeps the visible messages in the prompt while they fit the context and history limits.

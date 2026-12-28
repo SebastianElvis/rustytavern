@@ -327,6 +327,27 @@ fn read_messages(connection: &Connection, session: &str) -> Result<Vec<Message>>
     }
     Ok(messages)
 }
+fn read_history(connection: &Connection, session: &Session) -> Result<Vec<Message>> {
+    let mut messages = read_messages(connection, &session.id)?
+        .into_iter()
+        .map(|m| (m.id.clone(), m))
+        .collect::<std::collections::HashMap<_, _>>();
+    let mut branch = Vec::new();
+    let mut head = session.head.clone();
+    while let Some(id) = head {
+        let message = messages.remove(&id).ok_or_else(|| {
+            Error::new(
+                "storage",
+                "The branch contains a cycle or a missing parent.",
+            )
+        })?;
+        head = message.parent_id.clone();
+        branch.push(message);
+    }
+    branch.reverse();
+    Ok(branch)
+}
+
 fn insert_message(connection: &Connection, session: &str, message: &Message) -> Result<()> {
     connection.execute("INSERT INTO messages(id,session_id,parent_id,role,text,generation_id) VALUES(?1,?2,?3,?4,?5,?6)", params![message.id, session, message.parent_id, encode(&message.role)?, message.text, message.generation_id])?;
     Ok(())
@@ -566,26 +587,7 @@ impl StoreBackend for SqliteStore {
     }
     fn history(&self, session: &str) -> Result<Vec<Message>> {
         let connection = self.lock()?;
-        let session = read_session(&connection, session)?;
-        let all = read_messages(&connection, &session.id)?;
-        let map = all
-            .iter()
-            .map(|m| (m.id.as_str(), m))
-            .collect::<std::collections::HashMap<_, _>>();
-        let mut selected = Vec::new();
-        let mut head = session.head.as_deref();
-        while let Some(id) = head {
-            let node = map
-                .get(id)
-                .ok_or_else(|| Error::new("storage", "The branch contains a missing parent."))?;
-            selected.push((*node).clone());
-            head = node.parent_id.as_deref();
-            if selected.len() > all.len() {
-                return Err(Error::new("storage", "The branch contains a cycle."));
-            }
-        }
-        selected.reverse();
-        Ok(selected)
+        read_history(&connection, &read_session(&connection, session)?)
     }
     fn prepare(&self, input: Submit<'_>) -> Result<Preparation> {
         let mut connection = self.lock()?;
@@ -1370,6 +1372,32 @@ impl StoreBackend for SqliteStore {
     }
     fn state_write(&self, namespace: &str, key: &str, value: &Value) -> Result<i64> {
         self.state_write_if(namespace, key, None, value)
+    }
+    fn save_memory(&self, session: &Session, revision: i64, value: &Value) -> Result<usize> {
+        let mut connection = self.lock()?;
+        let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let current = read_session(&tx, &session.id)?;
+        if let Some((version, _)) = &self.expected
+            && *version != session.version
+        {
+            return Err(conflict());
+        }
+        let mut appended = 0;
+        if current.version != session.version {
+            if session.composition != current.composition || session.hidden != current.hidden {
+                return Err(conflict());
+            }
+            let branch = read_history(&tx, &current)?;
+            let index = branch
+                .iter()
+                .rposition(|m| Some(&m.id) == session.head.as_ref())
+                .ok_or_else(conflict)?;
+            appended = branch.len() - index - 1;
+        }
+        let key = format!("session:{}", session.id);
+        append_state(&tx, "rustytavern.memory", &key, Some(revision), value)?;
+        tx.commit()?;
+        Ok(appended)
     }
     fn state_write_if(
         &self,

@@ -1186,9 +1186,20 @@ impl Runtime {
         }
         let left = pending.len() - batch.len();
         checkpoint.memory = next.clone();
-        self.store_call(move |store| checkpoint.save(store, &session, &history, false))
-            .await?;
-        Ok(json!({"updated":true,"memory":next,"pending":left}))
+        let saved = self
+            .store_call(move |store| checkpoint.save(store, &session, &history, false))
+            .await;
+        if !force
+            && let Err(error) = &saved
+            && matches!(
+                error.code.as_str(),
+                "session_conflict" | "configuration_conflict" | "not_found"
+            )
+        {
+            return Ok(json!({"updated":false,"superseded":true}));
+        }
+        let pending = left + saved?;
+        Ok(json!({"updated":true,"memory":next,"pending":pending}))
     }
 
     /// The method returns the definitions of the composed tools.

@@ -117,7 +117,7 @@ pub async fn index(
             missing.push(part);
         }
     }
-    for group in missing.chunks(16) {
+    for (batch, group) in missing.chunks(16).enumerate() {
         let input = group.iter().map(|p| p.text).collect::<Vec<_>>();
         let mut req = client
             .post(&endpoint)
@@ -150,8 +150,12 @@ pub async fn index(
             .as_array()
             .filter(|r| r.len() == group.len())
             .ok_or_else(invalid)?;
-        if store.session(&session.id)?.version != session.version {
-            return Err(stale());
+        let current = store.session(&session.id)?;
+        if current.version != session.version
+            && (current.composition != session.composition
+                || !visible(store, &current)?.starts_with(&history))
+        {
+            return Ok(batch * 16);
         }
         for (i, part) in group.iter().enumerate() {
             let row = rows.iter().find(|v| v["index"] == i).ok_or_else(invalid)?;
@@ -160,7 +164,11 @@ pub async fn index(
             if vector.is_empty() || vector.len() > 16384 || vector.iter().any(|n| !n.is_finite()) {
                 return Err(invalid());
             }
-            store.state_write_if(&ns, &part.key, Some(0), &json!(vector))?;
+            if let Err(error) = store.state_write_if(&ns, &part.key, Some(0), &json!(vector))
+                && error.code != "configuration_conflict"
+            {
+                return Err(error);
+            }
         }
     }
     Ok(missing.len())

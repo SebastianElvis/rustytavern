@@ -212,6 +212,15 @@ pub trait StoreBackend: Send + Sync {
     ) -> Result<Option<(String, Value)>> {
         Ok(None)
     }
+    /// The store checks the branch and returns the number of new messages.
+    fn save_memory(&self, session: &Session, revision: i64, value: &Value) -> Result<usize> {
+        if self.session(&session.id)?.version != session.version {
+            return Err(Error::new("session_conflict", "The chat changed."));
+        }
+        let key = format!("session:{}", session.id);
+        self.state_write_if("rustytavern.memory", &key, Some(revision), value)?;
+        Ok(0)
+    }
     fn state_write_if(
         &self,
         namespace: &str,

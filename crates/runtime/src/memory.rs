@@ -149,30 +149,24 @@ impl Checkpoint {
         session: &Session,
         history: &[Message],
         restore: bool,
-    ) -> Result<()> {
+    ) -> Result<usize> {
         let mut value = json!(self.memory);
+        let hash = prefix(history, self.memory.through.as_deref()).ok_or_else(|| {
+            Error::new(
+                "session_conflict",
+                "The summary no longer matches this branch.",
+            )
+        })?;
         value["schema_version"] = json!(2);
-        value["prefix"] = json!(prefix(history, self.memory.through.as_deref()).ok_or_else(stale)?);
-        value["previous"] = json!(if restore {
+        value["prefix"] = json!(hash);
+        let previous = if restore {
             self.previous
         } else {
             self.revision
-        });
-        if store.session(&session.id)?.version != session.version {
-            return Err(stale());
-        }
-        store.state_write_if(
-            NAMESPACE,
-            &format!("session:{}", session.id),
-            Some(self.revision),
-            &value,
-        )?;
-        Ok(())
+        };
+        value["previous"] = json!(previous);
+        store.save_memory(session, self.revision, &value)
     }
-}
-
-fn stale() -> Error {
-    Error::new("session_conflict", "The chat changed. Reload the memory.")
 }
 
 impl Memory {
@@ -198,7 +192,7 @@ impl Memory {
         let history = visible(store, session)?;
         let mut checkpoint = Checkpoint::read(store, session, &history, false)?;
         checkpoint.memory = self.clone();
-        checkpoint.save(store, session, &history, false)
+        checkpoint.save(store, session, &history, false).map(|_| ())
     }
     pub fn pending<'a>(&self, history: &'a [Message]) -> &'a [Message] {
         let start = self
