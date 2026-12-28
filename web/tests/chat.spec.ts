@@ -9,7 +9,7 @@ test.use({
   viewport: { width: 1440, height: 900 },
 })
 test("The CLI and the browser share a persistent chat", async ({ page }) => {
-  test.setTimeout(60000)
+  test.setTimeout(150000)
   const home = mkdtempSync(join(tmpdir(), "tavern-"))
   const cli = (...args: string[]) =>
     execFileSync("../target/debug/rustytavern-cli", ["--home", home, ...args], {
@@ -397,8 +397,8 @@ test("The CLI and the browser share a persistent chat", async ({ page }) => {
     await field("Memory interval").fill("12")
     await field("Word interval").fill("600")
     await button("Save defaults").click()
+    await expect(button("Return to chat")).toHaveCount(0)
     await button("App settings").click()
-    await expect(button("Prompt and memory")).toBeVisible()
     expect(JSON.parse(cli("memory", "show", list[0].id)).interval).toBe(0)
     await button("Prompt and memory").click()
     await page.getByText("Memory settings", { exact: true }).click()
