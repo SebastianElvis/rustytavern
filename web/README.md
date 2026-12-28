@@ -27,17 +27,18 @@ OpenRouter, OpenUncensored, OpenAI and Gemini support image and video lists.
 **Show details** expands an API error.
 The model field filters the list as you type.
 The app renders Markdown in card previews, descriptions, greetings and replies.
-The worldbook library shows the books that cards include.
+The worldbook library shows the books that cards include. **Chat settings** counts the character worldbook once.
 **Continue** extends a greeting or reply when the message box is empty.
 **Activity** counts steps. Expand **Activity** to see the update count.
 
 The chat shows your messages on the right and character replies on the left.
 Chat requires no image or video model. You can configure either model or both.
 Clear **Include chat context** in **Generation options** to omit chat history, memory and character defaults.
-**Generate prompt** fills the image description or video motion from the chat. Both forms use your edits.
+**Model** starts with the model from the chat or app profile. Your selection applies to one request.
+**Generate prompt** describes what the character and the user do. Both forms use your edits.
 **Scene description** grows to fit the prompt. Each image prompt from the chat has separate lines for the scene, style, character, user and framing.
 **Reference image** accepts a portrait, a previous image or an upload when the model supports it.
-Select **Regenerate** below an image or video to request a new result with the same prompt.
+Select **Regenerate** to edit the saved prompt, model and reference. Select **Generate image** or **Generate video** to start the request.
 The paperclip attaches an image. The wrench opens **Tools**.
 Select **Image** or **Video** in the composer to [generate an image or a video](../docs/user-guide.md#images-and-videos).
 The chat shows the elapsed time and the progress that the provider reports.

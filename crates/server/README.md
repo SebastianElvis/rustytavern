@@ -7,7 +7,7 @@ The `rustytavernd` binary calls `serve`. Both clients use the [same HTTP API](..
 - `protocol.rs` defines the CLI flags, JSON commands and generated command schema.
 - `operations.rs` calls the product library. The handler accepts uploads and returns downloads.
 - The media generation command uses `describe` to request an image or video prompt from the chat model. A preview also makes this call.
-- The optional `reviewed_prompt` replaces that call. The optional `reference_model` selects an OpenUncensored editing model for one image.
+- The optional `reviewed_prompt` replaces that call. The optional `model` selects a model for one request. The server also accepts the old name `reference_model`.
 - The media command `regenerate` takes a job ID. It queues a new job with the saved prompt and reference.
 - The media generation command accepts `no_context`. The request then requires a prompt.
 - The provider command accepts a connection without a model. The browser sets the chat default with `chat_model` in `POST /api/v1/settings`.

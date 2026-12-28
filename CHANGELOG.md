@@ -9,9 +9,9 @@ The project uses [Semantic Versioning](https://semver.org/). Before version 1.0.
 ### Added
 
 - Users can select separate chat, image and video models from provider lists.
-- The chat model can write an editable prompt for an image or a video.
+- The chat model describes what each person does in an image or a video.
 - Users can select a portrait, a chat image or an upload as a reference.
-- **Regenerate** creates another image or video. The chat keeps the original.
+- **Regenerate** opens the saved prompt and model for editing. The chat keeps the original.
 
 - Users can test provider connections and search model lists. The app supports OpenUncensored.
 - Users can edit or remove characters. Chats keep their original cards.
@@ -35,7 +35,7 @@ The project uses [Semantic Versioning](https://semver.org/). Before version 1.0.
 
 ### Changed
 
-- Image prompts now separate the scene, style, character pose, user pose and camera view.
+- The image and video forms use one model selector. The active profile supplies the default model.
 - The **Scene description** box grows to fit the prompt.
 
 - The web app replaces the terminal interface. Both `rtcli` and `rtcli web` open the web app.
@@ -56,6 +56,7 @@ The project uses [Semantic Versioning](https://semver.org/). Before version 1.0.
 
 ### Fixed
 
+- **Chat settings** counts the character worldbook once.
 - The app accepts scene descriptions with Markdown code fences or bold image labels.
 - The app checks the final prompt length instead of rejecting replies over 1200 characters.
 

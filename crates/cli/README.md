@@ -11,7 +11,7 @@ Use `config provider --test` to list models before you save a profile.
 Use `media generate SESSION image --describe --preview` to request an image prompt from the chat model.
 Use `media generate SESSION video --source portrait --describe --preview` to request a motion prompt.
 Use `--describe --reviewed-prompt "A lantern"` to skip a second chat request.
-Use `--source portrait --reference-model qwen-image-3-edit` for an OpenUncensored edit.
+Use `--source portrait --model qwen-image-3-edit` for an OpenUncensored edit.
 Use `media generate SESSION image --no-context --prompt "A lantern"` to omit chat context.
 Use `card update` and `card remove` to manage the library.
 The [CLI reference](../../docs/user-guide.md#cli-reference) describes the commands.

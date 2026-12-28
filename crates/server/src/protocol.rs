@@ -592,9 +592,10 @@ pub struct MediaGenerate {
     /// The media model uses the reviewed prompt without a second chat request.
     #[arg(long)]
     pub reviewed_prompt: Option<String>,
-    /// The provider uses this editing model for one reference image.
-    #[arg(long)]
-    pub reference_model: Option<String>,
+    /// The provider uses this model for one request.
+    #[arg(long, alias = "reference-model")]
+    #[serde(alias = "reference_model")]
+    pub model: Option<String>,
     #[arg(long)]
     #[serde(default)]
     pub preview: bool,

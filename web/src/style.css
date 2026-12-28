@@ -603,12 +603,6 @@ article:hover .msg-menu,
 .composer .paired label {
   min-width: 0;
 }
-@container (min-width: 700px) {
-  .media-pickers:has(label:nth-child(3)) {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 14px;
-  }
-}
 @container (max-width: 425px) {
   .composer .panel-body > * {
     margin-bottom: 11px;

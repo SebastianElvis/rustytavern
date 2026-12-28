@@ -94,7 +94,6 @@ const symbols: Record<string, LucideIcon> = {
   Provider: Server,
   "API or platform": Server,
   "Reference image": Image,
-  "Reference model": Cpu,
   "Scene description": Image,
   "Image prompt": Image,
   "Motion and camera": Video,
@@ -328,8 +327,19 @@ export function Panel(p: Props) {
   const session = c?.id ?? "",
     providers = h.config.providers ?? {},
     names = Object.keys(providers)
-  const [form, setForm] = useState<Data>({}),
-    [more, setMore] = useState<Data>(),
+  const previous = data.job
+  const [form, setForm] = useState<Data>(() => {
+    if (!previous) return {}
+    return {
+      selection: { profile: previous.profile, model: previous.model },
+      context: false,
+      prompt: previous.prompt,
+      negative: previous.negative_prompt,
+      source: previous.source || "none",
+      seed: previous.seed == null ? "" : String(Date.now() >>> 0),
+    }
+  })
+  const [more, setMore] = useState<Data>(),
     [result, setResult] = useState<unknown>()
   const [filter, setFilter] = useState(""),
     [file, setFile] = useState<File>(),
@@ -357,6 +367,8 @@ export function Panel(p: Props) {
     c?.title || chatCard?.name || h.removed_cards?.find((v) => v.id === c?.character_id)?.name
   const persona = form.persona ?? data.persona ?? c?.persona_id ?? h.personas[0]?.id
   const [books, setBooks] = useState<string[]>(c?.worldbook_ids ?? [])
+  const activeBooks = new Set(books)
+  if (chatCard?.embedded_book) activeBooks.add(chatCard.embedded_book)
   const scope =
     title === "Manage tools" || title === "Agent defaults" || data.global || !session
       ? undefined
@@ -429,12 +441,15 @@ export function Panel(p: Props) {
   }, [reviewImage])
   const modality = title.toLowerCase()
   const defaultProfile = more?.settings?.media?.[mediaKey(modality)] ?? media?.[mediaKey(modality)]
-  const profileId =
-    form.generationProfile ??
-    defaultProfile ??
-    (generation ? Object.keys(profiles).find((id) => profiles[id].modality === modality) : undefined)
+  const choices = generation
+    ? Object.keys(profiles).filter((id) => profiles[id].modality === modality)
+    : []
+  const selection = choices.includes(form.selection?.profile) ? form.selection : undefined
+  const profileId = selection?.profile ?? (choices.includes(defaultProfile) ? defaultProfile : choices[0])
   const selectedProfile = profiles[profileId]
-  const adapter = connections[selectedProfile?.provider]?.kind
+  const selectedModel = selection?.model ?? selectedProfile?.model
+  const mediaProvider = selectedProfile?.provider
+  const adapter = connections[mediaProvider]?.kind
   const referenceInput = useRef<HTMLInputElement>(null)
   const [thumbnail, setThumbnail] = useState("")
   useEffect(() => {
@@ -443,26 +458,23 @@ export function Panel(p: Props) {
     setThumbnail(url)
     return () => URL.revokeObjectURL(url)
   }, [generation, file])
-  const checkReferences =
-    adapter === "openrouter" || (adapter === "openuncensored" && modality === "image")
-  const [capabilities, setCapabilities] = useState<Data>()
+  const canList = mediaTypes.includes(adapter)
+  const [catalogs, setCatalogs] = useState(new Map<string, Data[]>())
+  const capabilities = catalogs.get(mediaProvider)
   useEffect(() => {
-    if (!generation || !checkReferences || !more) return
-    setCapabilities(undefined)
+    if (!canList || !more || capabilities) return
     const controller = new AbortController()
     call(
       "settings",
-      { tag: h.tag, media_catalog: { kind: modality, provider: selectedProfile.provider } },
+      { tag: h.tag, media_catalog: { kind: modality, provider: mediaProvider } },
       controller.signal,
     )
-      .then((r) => {
-        if (!controller.signal.aborted) setCapabilities(r)
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setCapabilities({ data: [] })
+      .catch(() => ({ data: [] }))
+      .then(({ data }) => {
+        if (!controller.signal.aborted) setCatalogs((old) => new Map(old).set(mediaProvider, data))
       })
     return () => controller.abort()
-  }, [generation, checkReferences, modality, selectedProfile?.provider, more])
+  }, [canList, capabilities, modality, mediaProvider, more])
   const message: Message = data.message
   const at = message?.id
   const set = (k: string, v: unknown) => {
@@ -470,11 +482,10 @@ export function Panel(p: Props) {
       if (
         form.reviewed !== undefined &&
         (["style", "context"].includes(k) ||
-          (title === "Image" && ["source", "generationProfile"].includes(k)))
+          (title === "Image" && ["source", "selection"].includes(k)))
       )
         setForm((prev) => ({ ...prev, reviewed: undefined }))
       setResult(undefined)
-      if (k === "generationProfile") setForm((prev) => ({ ...prev, editor: undefined }))
     }
     if (
       ["Connect provider", "Provider options"].includes(title) &&
@@ -621,7 +632,6 @@ export function Panel(p: Props) {
           onChange={(e) => {
             const v = e.target.value
             set(k, v)
-            if (k === "generationProfile") set("source", undefined)
             if (output && (k === "profile" || k === "source")) {
               if (k === "source") {
                 set("profile", undefined)
@@ -972,7 +982,7 @@ export function Panel(p: Props) {
                   .filter(Boolean)
                   .join(" · "),
               ],
-              ["Worldbooks", (c?.worldbook_ids.length ?? 0) + " selected"],
+              ["Worldbooks", activeBooks.size + " selected"],
               ["Memory", "Summary and shared facts"],
               ["Tools", "Approvals, skills and overrides"],
             ])}
@@ -1631,7 +1641,7 @@ export function Panel(p: Props) {
                       aria-label={"Use " + b.name}
                       type="checkbox"
                       disabled={chatCard?.embedded_book === b.id}
-                      checked={chatCard?.embedded_book === b.id || books.includes(b.id)}
+                      checked={activeBooks.has(b.id)}
                       onChange={(e) =>
                         setBooks(e.target.checked ? [...books, b.id] : books.filter((x) => x !== b.id))
                       }
@@ -1803,22 +1813,33 @@ export function Panel(p: Props) {
       case "Image":
       case "Video": {
         const kind = modality
-        const choices = Object.keys(profiles).filter((n) => profiles[n].modality === kind)
         if (!choices.length)
           return nav("Set up " + kind + " model", "Choose a provider and model", title + " model")
         if (!more) return <small role="status">Loading chat settings…</small>
         const describe = form.context !== false
         const video = kind === "video"
         const label = video ? "Motion and camera" : "Scene description"
-        const checking = checkReferences && !capabilities
-        const model = capabilities?.data.find((m: Data) => m.id === selectedProfile?.model)
+        const checking = canList && !capabilities
+        const models = new Map<string, { profile: string; model: string }>()
+        const addModel = (profile: string, model: string) => {
+          const p = profiles[profile]
+          const key = p.provider + ":" + (p.workflow || model)
+          if (!models.has(key)) {
+            if (canList && p.provider === mediaProvider) profile = profileId
+            models.set(key, { profile, model })
+          }
+          return key
+        }
+        const defaultKey = choices.includes(defaultProfile)
+          ? addModel(defaultProfile, profiles[defaultProfile].model)
+          : undefined
+        for (const id of choices) addModel(id, profiles[id].model)
+        for (const item of capabilities ?? []) addModel(profileId, item.id)
+        const current = addModel(profileId, selectedModel)
+        const model = capabilities?.find((m) => m.id === selectedModel)
         const operations = adapter === "openuncensored" && !video ? model?.operations : undefined
         const refs = adapter === "openrouter" ? model?.supported_parameters?.input_references : undefined
         const textOnly = operations?.length && !operations.includes("edit")
-        const editors: string[] = textOnly
-          ? capabilities?.data.filter((m: Data) => m.operations?.includes("edit")).map((m: Data) => m.id)
-          : []
-        const paired = selectedProfile?.model?.replace(/-uncensored$/, "-edit")
         const needsImage = video
           ? adapter === "openuncensored" || model?.required_input_modalities?.includes("image")
           : refs?.min > 0 || (operations?.length && !operations.includes("generate"))
@@ -1827,11 +1848,11 @@ export function Panel(p: Props) {
             ? video
               ? model.supported_frame_images?.includes("first_frame")
               : refs?.max > 0
-            : !["xai", "venice", "minimax"].includes(adapter) && (!textOnly || editors.length > 0)
+            : !["xai", "venice", "minimax"].includes(adapter) && !textOnly
         const sources = new Map<string, string>()
         if (needsImage) sources.set("", "Choose a reference…")
         else {
-          if (!textOnly && describe) sources.set("", "Character default")
+          if (describe) sources.set("", "Character default")
           sources.set("none", "No reference")
         }
         if (chatCard?.portrait) sources.set("portrait", "Character portrait")
@@ -1845,19 +1866,18 @@ export function Panel(p: Props) {
             }
           }
         }
+        if (previous?.source && !sources.has(previous.source))
+          sources.set(previous.source, "Saved reference")
         const source = !supportsReference
           ? "none"
-          : (form.source ??
-            (chatCard?.portrait &&
-            (describe || needsImage) &&
-            (needsImage || mediaTypes.includes(adapter))
+          : sources.has(form.source)
+            ? form.source
+            : chatCard?.portrait &&
+                (describe || needsImage) &&
+                (needsImage || mediaTypes.includes(adapter))
               ? "portrait"
-              : sources.keys().next().value))
+              : sources.keys().next().value
         const missing = needsImage && !source
-        const editor =
-          source && source !== "none" && editors.length
-            ? (form.editor ?? (editors.includes(paired) ? paired : editors[0]))
-            : undefined
         const reviewed = describe && form.reviewed !== undefined
         const cmd = {
           op: "generate" as const,
@@ -1869,28 +1889,29 @@ export function Panel(p: Props) {
           message: at,
           prompt: form.prompt || undefined,
           negative: form.negative || undefined,
-          style: form.style || undefined,
+          style: form.style || (previous && !describe ? "" : undefined),
           no_context: form.context === false,
           source: source === "none" ? "" : source || undefined,
-          reference_model: editor,
+          model: selectedModel,
           seed: form.seed ? Number(form.seed) : undefined,
         }
         return (
           <>
             <div className="paired media-pickers">
-              {pick(
-                "generationProfile",
-                "Profile",
-                choices,
-                profileId,
-                (s) =>
-                  (profiles[s].model || profiles[s].workflow) +
-                  " · " +
-                  s +
-                  (s === defaultProfile ? " (default)" : ""),
-              )}
+              <label>
+                <Cpu aria-hidden />
+                Model
+                <select value={current} onChange={(e) => set("selection", models.get(e.target.value))}>
+                  {[...models].map(([key, { profile, model }]) => (
+                    <option key={key} value={key}>
+                      {profiles[profile].workflow || model} · {profiles[profile].provider}
+                      {key === defaultKey ? " (default)" : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
               {checking ? (
-                <small role="status">Checking reference support…</small>
+                <small role="status">Loading models…</small>
               ) : !supportsReference ? (
                 <small>{referenceHint(operations) || "This model accepts text only."}</small>
               ) : (
@@ -1943,7 +1964,6 @@ export function Panel(p: Props) {
                   </div>
                 </div>
               )}
-              {editor && pick("editor", "Reference model", editors, editor)}
             </div>
             {source === "upload" && (
               <small>The app adds this image to the chat when you generate.</small>
@@ -1996,7 +2016,7 @@ export function Panel(p: Props) {
                   "Style",
                   ["", ...Object.keys(media.styles)],
                   form.style ?? "",
-                  (s) => s || "Default",
+                  (s) => s || (previous && !describe ? "Use the prompt as written" : "Default"),
                 )}
               {field("negative", "Avoid")}
               {field("seed", "Seed", "", "number")}

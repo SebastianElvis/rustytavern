@@ -364,7 +364,7 @@ function MediaResult({
           <button
             className="regenerate"
             aria-label={"Regenerate " + job.modality}
-            title="The provider can charge for a new result. The original stays in the chat."
+            title="Review the prompt and model before you generate another result."
             disabled={!regenerate}
             onClick={regenerate}
           >
@@ -452,7 +452,7 @@ function App() {
     setRail(false)
     setError(undefined)
     setScreens((s) =>
-      s.at(-1)?.title === title
+      s.at(-1)?.title === title && s.at(-1)?.data.job?.id === data.job?.id
         ? s
         : [
             ...(inline && ["Image", "Video", "Attach image"].includes(title) ? s.slice(0, -1) : s),
@@ -761,7 +761,7 @@ function App() {
       setPending(s.pending ?? [])
     }
   }
-  function updateMedia(job: Data, append = false) {
+  function updateMedia(job: Data) {
     setPage(
       (p) =>
         p && {
@@ -770,10 +770,7 @@ function App() {
             m.id === job.message_id && job.session_id === p.session.id
               ? {
                   ...m,
-                  media:
-                    append && !m.media.some((old) => old.id === job.id)
-                      ? [...m.media, job]
-                      : m.media.map((old) => (old.id === job.id ? job : old)),
+                  media: m.media.map((old) => (old.id === job.id ? job : old)),
                 }
               : m,
           ),
@@ -817,15 +814,7 @@ function App() {
                     item.modality === job.modality && ["queued", "running"].includes(item.status),
                 )
                   ? undefined
-                  : () =>
-                      act(async () => {
-                        const next = await command({
-                          op: "media",
-                          command: { op: "regenerate", id: job.id },
-                        })
-                        updateMedia(next, true)
-                        flash("The media job is in the queue.")
-                      })
+                  : () => open(job.modality === "image" ? "Image" : "Video", { message: m, job })
               }
             />
           ))}
@@ -944,7 +933,7 @@ function App() {
   )
   const panel = screen && (
     <Panel
-      key={(destination ?? "") + screens.length + screen.title}
+      key={(destination ?? "") + screens.length + screen.title + (screen.data.job?.id ?? "")}
       {...{
         home,
         screen,

@@ -61,17 +61,17 @@ Each sidebar item opens a page. Select a recent chat to return to the conversati
 - For images and videos, select a profile or **Add a profile**. The app suggests a name for each new profile.
 - Select **Save defaults**. Changes to a profile affect each chat that uses it.
 - Select **Chat settings** to choose a profile for one chat. Select **App default** to remove the override.
-- Select **Image** or **Video** in the composer. Select a profile for one request.
+- Select **Image** or **Video** in the composer. **Model** starts with the model from the active profile. Your selection applies to one request.
 - Clear **Include chat context** in **Generation options** to omit chat history, memory and character defaults.
 - **Generate prompt** uses one chat request to fill **Scene description** or **Motion and camera**. You can edit the text.
 - **Scene description** grows to fit your text. The panel scrolls for long prompts. **Generate image** stays in view.
-- Select the image profile and reference before you generate the prompt. A change to either restores your original request.
+- Select the image model and reference before you generate the prompt. A change to either restores your original request.
 - **Generate image** and **Generate video** request a description if you skip this step. The media model receives the description and the selected reference.
 - **Reference image** lists the portrait and previous images. **Upload** previews a local file. The app adds the file to the chat when you generate.
 - OpenUncensored uses the reference as the first frame of a video.
-- **Reference model** selects an OpenUncensored editing model for one request. **No reference** uses the saved profile.
+- A text-only model hides **Reference image**. Select an editing model in **Model** to use a reference.
 - **Review prompt** shows the prompt when you clear **Include chat context**. **Generation options** includes the style, negative prompt and seed.
-- **Regenerate** requests another result for the same message. The chat keeps the original file.
+- **Regenerate** opens the saved prompt, model and reference. You can change them before you select **Generate image** or **Generate video**. The chat keeps the original file.
 - The paperclip attaches an image. The wrench opens **Tools**.
 
 ### API or platform
@@ -104,7 +104,7 @@ The app shows image descriptions in place of remote images.
 Expand **Activity** to see the number of updates that the browser received. **Partial** indicates a gap in the stream.
 
 Open **Library → Worldbook library** to inspect the books that a card includes.
-**Chat settings → Worldbooks** marks the character book as active. Select other books here.
+**Chat settings** counts the character book once. **Worldbooks** marks it as active. Select other books here.
 
 Existing homes keep their SQLite data and `config.toml`.
 You can continue a chat after a daemon rebuild if only the executable identity changes.
