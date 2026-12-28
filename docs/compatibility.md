@@ -2,7 +2,7 @@
 
 ## Client features
 
-The terminal and browser use the [same HTTP commands](web.md#http-api).
+The CLI and browser use the [same HTTP commands](web.md#http-api).
 
 | CLI commands | Browser controls |
 | --- | --- |
@@ -14,7 +14,7 @@ The terminal and browser use the [same HTTP commands](web.md#http-api).
 | `session edit`, `hide`, `fork`, `branch`, `accept-draft`, `recover` | The message menu, alternative arrows, Keep partial reply and Recover interrupted work. |
 | `session configure`, `rebind`, `settings`, `set`, `unset` | Model, Identity, Apply defaults and Overrides. Model keeps the chat prompt. Apply defaults replaces it. |
 | `memory`, `prompt` | Chat settings → Memory or Inspect prompt. Replay reads a saved generation. |
-| `plugin`, plugin aliases, `extension`, `preset` | Settings → Plugins, Appearance and Configuration. Run accepts the command name and JSON arguments. |
+| `plugin`, plugin aliases, `preset` | App settings → Plugins and Configuration. Run accepts the command name and JSON arguments. |
 | `--events`, `--approve-tools` | The transcript streams replies. Activity shows tool calls. Tool approval controls which calls require a decision. |
 
 The CLI owns local paths, standard input, script output and daemon control.
@@ -40,7 +40,7 @@ A browser catalog override must use the configured origin when the profile has a
 | Image generation | The runtime has no image generation operation. | Typed generation operations and artifact storage remain pending. |
 | Embeddings and reranking | The runtime has no dedicated operations. | Typed operations and adapters remain pending. |
 | Installed plugins | The product installs local plugin directories and restores granted plugins. External processes supply card sources. | External processes do not supply arbitrary runtime service families. |
-| Extensions | An extension sets the terminal bubble colors. | Other appearance settings remain pending. |
+| Appearance | The web app saves text size and message spacing in the browser. | The web app ignores the extensions that `rtcli extension list` reports. |
 
 The product reports an adapter contract separately from a remote model capability. The product must not infer model support from a provider name.
 A trait definition does not establish complete feature support. The following sections record format, provider, and validation limits.
@@ -63,7 +63,7 @@ The external timeout case uses an actual process deadline.
 
 The Rust tests pass on macOS with Rust 1.99.1. The suite covers archives, prompt compilation, provider protocols, durable sessions, fencing, cancellation, plugins, extensions, tools, configuration adoption, and exports.
 Request tests compare inspection, persistence, and dispatch. The suite uses local model endpoints and makes no paid model request.
-Two terminal workflows and separate authorized live OpenRouter checks pass. The live checks cover character and persona names, restart, inspection, and credential-free storage.
+Authorized live OpenRouter checks cover character and persona names, restart, inspection, and credential-free storage.
 Other direct vendor endpoints have no live credential test yet. Private records retain the candidate hash, commands, model, and usage.
 
 ### Declared profile rules

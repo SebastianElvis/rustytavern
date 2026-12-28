@@ -121,7 +121,6 @@ const symbols: Record<string, LucideIcon> = {
   "Post history instruction": TextCursorInput,
   "Author’s note": BookOpen,
   Prefill: TextCursorInput,
-  "Terminal extensions": Code,
   "Maximum tool rounds": Gauge,
   "Retries for a short reply": RotateCcw,
   "Reply token budget": Gauge,
@@ -166,7 +165,6 @@ const symbols: Record<string, LucideIcon> = {
   "Safe settings": ShieldCheck,
   "Inspect preset": FileSearch,
   "Resolve services": Cable,
-  "Inspect extensions": Puzzle,
 }
 function symbol(label: string) {
   const Icon = symbols[label]
@@ -794,7 +792,7 @@ export function Panel(p: Props) {
     const r = await call("settings", { tag: h.tag, ...values })
     if (r.approval) {
       setResult(
-        "Review this request in the local terminal within five minutes. Use the same home as the daemon.\n\nrtcli authorize " +
+        "Review this request with the CLI within five minutes. Use the same home as the daemon.\n\nrtcli authorize " +
           r.approval,
       )
       return
@@ -896,7 +894,7 @@ export function Panel(p: Props) {
                   " px spacing",
               ],
             ])}
-            {group("Tools and extensions", [
+            {group("Tools and plugins", [
               ["Manage tools", "Approvals, skills and MCP servers"],
               [
                 "Plugins",
@@ -2484,7 +2482,7 @@ export function Panel(p: Props) {
         return (
           <>
             <p>
-              You must approve this change in the local terminal. The request expires after five minutes.
+              You must approve this change with the CLI. The request expires after five minutes.
             </p>
             {mcp ? (
               <>
@@ -2698,35 +2696,24 @@ export function Panel(p: Props) {
               <span>Who lights the lamp?</span>
               <span>Mira looks up at the tower.</span>
             </div>
-            <details>
-              <summary>{symbol("Terminal extensions")}Terminal extensions</summary>
-              {field("theme", "Terminal extensions (JSON)", json(h.config.extensions), "area")}
-            </details>
             {button(
               "Save appearance",
-              async () => {
+              () => {
                 if (form.size !== undefined && !(form.size >= 16 && form.size <= 32))
                   throw Error("Choose a text size from 16 to 32.")
                 if (form.space !== undefined && !(form.space >= 14 && form.space <= 88))
                   throw Error("Choose a spacing from 14 to 88.")
-                if (form.theme !== undefined) await save({ extensions: JSON.parse(form.theme) })
-                else {
-                  close(true)
-                  flash("The browser saved your appearance.")
-                }
                 for (const k of ["size", "space"]) {
                   if (form[k]) {
                     localStorage.setItem(k, form[k])
                     document.documentElement.style.setProperty("--" + k, Number(form[k]) + "px")
                   }
                 }
+                close(true)
+                flash("The browser saved your appearance.")
               },
               "primary",
             )}
-            {inspectBtn("Inspect extensions", {
-              op: "extension",
-              command: { op: "list" },
-            })}
           </>
         )
       case "Configuration":

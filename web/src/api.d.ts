@@ -599,10 +599,7 @@ export interface components {
             /** @constant */
             op: "preset";
         };
-        /**
-         * @description An extension changes only the application appearance.
-         *     The `[extensions.NAME]` tables of config.toml define the extensions.
-         */
+        /** @description The command lists appearance settings for embedded applications. */
         ExtensionCommand: {
             /** @constant */
             op: "list";

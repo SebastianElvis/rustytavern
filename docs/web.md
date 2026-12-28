@@ -1,6 +1,6 @@
 # Local daemon and browser client
 
-One user can use the terminal and browser on the same computer.
+The web app and CLI share one home on the same computer.
 Both clients send commands to one persistent Rust daemon.
 The daemon uses the Rust library for both clients.
 
@@ -19,11 +19,11 @@ The local build uses Rust 1.99 or later, Node.js 24 or later and npm.
 
 ```sh
 ./scripts/build-local.sh
-./target/debug/rtcli web
+./target/debug/rtcli
 ```
 
 - The CLI starts the daemon if necessary. The daemon stays active when a client exits.
-- Run `./target/debug/rtcli` to open the terminal.
+- Run `rtcli` or `rtcli web` to open the web app. Use `rtcli --help` to list commands.
 - Run `./target/debug/rtcli stop` to stop the daemon. This command cancels active replies.
 - Run `./target/debug/rtd --open` to start the daemon in the foreground and open the browser.
 - Add `--home DIR` to either command to select another home. The default is `~/.rustytavern`.
@@ -117,7 +117,7 @@ Stop the old daemon before you upgrade the binaries.
 | --- | --- |
 | [Product library](../crates/tavern/README.md) | The library owns configuration, plugin composition, model calls and durable state. Embedders can still use it directly. |
 | [Server](../crates/server/README.md) | Axum serves the API and static files. The daemon holds the home lock, SQLite connection, generation handles and approval queues. |
-| [CLI](../crates/cli/README.md) | The CLI owns terminal input, script flags, local file paths, output, signals and exit codes. |
+| [CLI](../crates/cli/README.md) | The CLI owns standard input, flags, local file paths, output, signals and exit codes. |
 | [Web client](../web/README.md) | React and TypeScript manage navigation, forms, the transcript, drafts and browser downloads. |
 
 The server binds `127.0.0.1`. The daemon takes an exclusive lock on `.daemon.lock`.
@@ -150,7 +150,7 @@ The [browser types](../web/src/api.d.ts) come from the command schema.
 | `GET /generations/{id}/events` | The daemon sends server-sent events. The client reads the saved result after `settled`. |
 | `POST /generations/{id}/cancel` | The daemon requests cancellation. |
 | `POST /generations/{id}/approvals` | The daemon accepts `call_id` and `allow` for one pending call. |
-| `POST /control/{action}` | The CLI opens a browser, reviews local changes, reads terminal data or stops the daemon. Browser tokens cannot use these controls. |
+| `POST /control/{action}` | The CLI opens a browser, reviews or approves local changes, or stops the daemon. Browser tokens cannot use these controls. |
 
 For example, `rtcli session list` and the browser can send this body to `POST /commands`.
 

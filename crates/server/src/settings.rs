@@ -204,9 +204,6 @@ pub async fn update(
             .entries
             .insert("agent".into(), json!(policy));
     }
-    if let Some(e) = data.get("extensions") {
-        app.config.extensions = serde_json::from_value(e.clone())?;
-    }
     if let Some(m) = data.get("media_model") {
         app.set_media_model(
             serde_json::from_value(m["kind"].clone())?,

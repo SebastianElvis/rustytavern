@@ -4,14 +4,10 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use rustytavern::{config::default_home, session::GenerationStatus};
 use serde::Serialize;
 use std::io::{Read, Write};
-use tokio_util::sync::CancellationToken;
-
-static APPROVE_TOOLS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
 pub async fn run(cli: Cli) -> Result<()> {
-    APPROVE_TOOLS.get_or_init(|| cli.approve_tools);
     let home = cli.home.map(Ok).unwrap_or_else(default_home)?;
-    let command = cli.command.unwrap();
+    let command = cli.command.unwrap_or(Command::Web);
     let events = matches!(
         command,
         Command::Chat { events: true, .. }
@@ -40,6 +36,7 @@ pub async fn run(cli: Cli) -> Result<()> {
                 .stream(value["generation_id"].as_str().ok_or_else(invalid)?.into())
                 .await?,
             events,
+            cli.approve_tools,
         )
         .await;
     }
@@ -48,17 +45,7 @@ pub async fn run(cli: Cli) -> Result<()> {
 fn invalid() -> Error {
     Error::new("invalid_input", "The command input is invalid.")
 }
-pub async fn collect(
-    home: PathBuf,
-    command: Command,
-    cancel: CancellationToken,
-) -> Result<Vec<Value>> {
-    tokio::select! {
-    result=execute(&home,command)=>result.map(|value|vec![value]),
-    _=cancel.cancelled()=>Err(Error::new("cancelled","The user cancelled the command.")),
-    }
-}
-pub async fn execute(home: &std::path::Path, mut command: Command) -> Result<Value> {
+async fn execute(home: &std::path::Path, mut command: Command) -> Result<Value> {
     let Some(client) = Client::find(
         home,
         !matches!(command, Command::Stop | Command::Authorize { .. }),
@@ -221,7 +208,7 @@ pub async fn execute(home: &std::path::Path, mut command: Command) -> Result<Val
     }
     Ok(reply)
 }
-async fn render(mut handle: GenerationHandle, events: bool) -> Result<()> {
+async fn render(mut handle: GenerationHandle, events: bool, approve_tools: bool) -> Result<()> {
     let interrupt = tokio::signal::ctrl_c();
     tokio::pin!(interrupt);
     let mut cancelling = false;
@@ -234,7 +221,7 @@ async fn render(mut handle: GenerationHandle, events: bool) -> Result<()> {
                 Some(event) => {
                     terminal_seen |= matches!(event.r#type.as_str(), "completed"|"failed"|"cancelled"|"interrupted");
                     if let (Some(call), "tool_approval") = (&event.call_id, event.r#type.as_str()) {
-                        handle.approver.approve(call, APPROVE_TOOLS.get().copied().unwrap_or(false));
+                        handle.approver.approve(call, approve_tools);
                     }
                     if events { output(&event)?; }
                     // A repeated truncated reply discards its text. The output starts a new line with the kept draft.
@@ -273,7 +260,7 @@ fn output(value: &impl Serialize) -> Result<()> {
     println!("{}", serde_json::to_string(value)?);
     Ok(())
 }
-pub(super) fn read_bytes(path: &PathBuf, limit: usize) -> Result<Vec<u8>> {
+fn read_bytes(path: &PathBuf, limit: usize) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
     if path.as_os_str() == "-" {
         std::io::stdin()
@@ -292,7 +279,7 @@ pub(super) fn read_bytes(path: &PathBuf, limit: usize) -> Result<Vec<u8>> {
     }
     Ok(bytes)
 }
-pub(super) fn read_text(path: &PathBuf) -> Result<String> {
+fn read_text(path: &PathBuf) -> Result<String> {
     String::from_utf8(read_bytes(path, 8 * 1024 * 1024)?)
         .map_err(|_| Error::new("invalid_utf8", "The input must contain UTF-8 text."))
 }

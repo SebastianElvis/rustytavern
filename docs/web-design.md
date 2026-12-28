@@ -87,7 +87,7 @@ The app shows validation errors beside the form.
 | Identity and worldbooks | The library holds reusable records. | Character, persona, ordered worldbooks and compatibility warnings |
 | Agent and tools | Step and token limits, truncated reply retries, approvals, skill folders and MCP servers | Effective values, allowed plugin overrides and reset to inherited values |
 | Plugins | Installed plugins, services, bindings, grants and declared commands | Enabled plugins, overrides and the saved composition |
-| Appearance | Extension colors, transcript type size and spacing | The chat inherits the appearance. |
+| Appearance | Transcript text size and message spacing | The chat inherits the appearance. |
 
 **Save defaults** changes future chats. **Apply to this chat** changes one chat.
 The model preview shows the current and proposed models. The user can compare prompt options.

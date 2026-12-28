@@ -295,20 +295,6 @@ async fn control(
         }
         "web" => json!({"url":s.link()?}),
         "review" | "authorize" => settings::review(s, &action, &data).await?,
-        "view" => {
-            let app = s.app(&s.store)?;
-            json!({"config":app.config.redacted()?,"tag":s.tag(&app.config)?})
-        }
-        "preferences" => {
-            let app = s.app(&s.store)?;
-            let ns = "rustytavern.terminal";
-            let key = "preferences";
-            if let Some(value) = data.get("preferences") {
-                app.store.state_write(ns, key, value)?;
-            }
-            app.store.state_read(ns, key)?.unwrap_or_default()
-        }
-        "card" => serde_json::to_value(s.store.card(data["id"].as_str().ok_or_else(invalid)?)?)?,
         _ => return Err(invalid().into()),
     }))
 }

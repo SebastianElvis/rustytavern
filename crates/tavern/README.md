@@ -10,7 +10,7 @@ The `extension` module defines application extensions.
 The `config` module defines `config.toml`, the home directory, and the API key resolver.
 The configuration loader maps the bare OpenUncensored API host to the Chat Completions endpoint.
 The `plugins` module holds every essential plugin. A plugin changes agent behavior or adds content to the agent context.
-An extension changes only the application appearance.
+Embedded applications can use appearance extensions. The web app ignores them.
 
 ## Essential plugins
 

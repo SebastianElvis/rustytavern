@@ -2,7 +2,7 @@
 
 ## Local daemon
 
-Run `rtcli web` to open the browser. Run `rtcli` to open the terminal.
+Run `rtcli` or `rtcli web` to open the web app. See [First chat](web.md#first-chat).
 The CLI starts `rustytavernd` when necessary. Both clients share one home.
 Run `rtcli stop` to stop the daemon. Use `--home DIR` for each command that uses another home.
 The [daemon guide](web.md) explains setup, pairing, upgrades and local approval.
@@ -33,7 +33,6 @@ Install FFmpeg for video. The daemon uses `ffprobe` to check video files.
 - The app changes the seed if the previous job had one. The app keeps the original result.
 - The media provider can charge for each new result. The app makes no new chat request.
 - The message shows the elapsed time. The bar shows the percentage when the provider supplies one. Otherwise, the bar shows activity. Select **Cancel** to stop local work.
-- In the terminal, enter `/image Show her holding the lantern` or `/video Follow the boat`. Enter `/media` to see jobs.
 - The provider can charge for each generation. Cancellation stops local work. The provider can still finish and charge for a job.
 
 The user request takes priority. The latest visible message sets the scene.
@@ -181,159 +180,10 @@ Use a complete input value such as `"{{prompt}}"` in the JSON.
 The host replaces values for `prompt`, `negative_prompt`, `width`, `height`, `seed`, `steps`, `cfg`, `frames`, `fps` and `input_image`.
 The workflow must use `prompt`. The `input_image` value requires a reference image.
 
-## Interactive terminal
-
-The `rustytavern-cli` binary opens an interactive conversation by default. The terminal writes the chat history into the native terminal scrollback.
-A live area below the history shows the active reply, the message composer, and a status line. Dialogs use the alternate screen.
-Slash commands open forms and selectors. The forms do not require command flags.
-The existing command surface remains available for scripts.
-
-### User tasks
-
-| Command | Task |
-| --- | --- |
-| `/provider` | The user connects a provider with an API key or replaces its key. Several providers can stay connected. |
-| `/model` | The user selects a model from the combined catalogs of all connected providers. The model selects its provider. |
-| `/character` | The user selects a character, or previews and adds one from a file or web address. |
-| `/persona` | The user selects or creates a persona. |
-| `/new` | The user starts a chat and selects the first greeting. |
-| `/chats` | The user resumes, renames, or deletes a saved chat. |
-| `/retry` | The user regenerates the last reply. |
-| `/messages` | The user selects a message of the open branch, then rewinds, edits, regenerates, branches, hides, or copies it. |
-| `/continue` | The model extends the last reply. |
-| `/impersonate` | The model writes the next user message into the composer. |
-| `/memory` | The user reads, edits, or updates the memory of the open chat. |
-| `/export` | The user exports the open chat to a file. |
-| `/prompt` | The user inspects the next model request. |
-| `/settings` | The user changes the model, the providers, the prompt and memory options, the agent options, the plugins, and the lorebooks of the open chat. |
-| `/help` | The user reads the command and key reference. |
-| `/quit` | The user closes the terminal. |
-
-The names `/setup`, `/sessions`, `/models`, and `/branch` remain aliases. The `/settings` items also accept direct names: `/worldbook`, `/adopt`, `/profile`, `/plugins`, and `/config`.
-
-### Settings
-
-Each `/settings` row shows its current value. The rows are:
-
-- **Model** opens the model list.
-- **Model providers and keys** connects a provider or replaces its key.
-- **Provider options** edits the limits and the sampling parameters of the selected provider.
-- **Prompt and memory** edits the `[prompt]` table: the history limit, the memory interval, the limits, the budgets, the instructions, the roles, the author's note and its depth, and the prefill.
-- **Import a SillyTavern preset** reads a preset file into the `[prompt]` table. The row shows the number of custom blocks.
-- **Agent and tools** edits the `[plugins.agent]` table: the tool steps, the tools that wait for approval, the repeats of a cut-off reply, and the token budget.
-- **Plugins** shows one row for each installed plugin. Select the row to turn the plugin on or off.
-- **Memory of this chat**, **Lorebooks of this chat**, and **Apply the current settings to this chat** appear while a chat is open.
-- **Show config.toml** shows the file with the keys hidden.
-
-The prompt and agent forms save `config.toml`. Then they apply the settings to the open chat. The chat keeps its provider and model.
-
-### Memory
-
-The memory keeps the important parts of a long chat after the old messages leave the prompt.
-The memory has two parts:
-
-- The **summary** describes the story so far. Each chat has its own summary. A summary of another branch does not apply.
-- The **facts** list lasting facts about the character, your persona, and their relationship. All chats of the same character and persona share the facts.
-
-The model of the chat updates the memory after each `memory_interval` new messages. The default interval is 20. The value 0 turns the memory off.
-An update reads the current memory and at most 48 KiB of new messages. A long chat catches up over several updates.
-The prompt includes the summary and the facts before the history. They have priority over the history in the context budget.
-The status line shows `The memory is updating.` during an update. Ctrl+C cancels the update.
-`/memory` shows the coverage. It edits the summary and the facts, and it updates the memory at once.
-A session export does not include the memory.
-
-The composer sends ordinary text to the active conversation. A command popup opens when the composer starts with `/`.
-Up and Down select a command in the popup. Tab completes the selected command. Enter runs it.
-Enter submits text or a form. Alt+Enter inserts a newline.
-Tab changes the active form field. Escape closes a dialog. Typing in a menu filters its items.
-Ctrl+C cancels active generation.
-Ctrl+D closes an idle terminal. An exit during generation requests cancellation and waits for durable completion.
-
-The terminal scrolls and selects the chat history with its own controls. The terminal captures the mouse only while a dialog is open.
-In a dialog, the mouse wheel scrolls menus and documents. A pointer over a menu item selects it. A click activates it.
-A click on a form field moves the focus to it. The `[ Apply ]`, `[ Cancel ]`, and `[×]` targets accept clicks.
-
-The history shows your messages on the right side. The history renders Markdown in all messages. Fenced code blocks with a known language get syntax colors.
-Each message has a rounded bubble. Your message appears at once. The reply bubble shows animated dots until the first text arrives.
-The reply then streams with a cursor at its end in the live area. A saved reply moves into the history. A failed reply shows its error in a red bubble.
-The status line shows the character, the persona, the model, and the provider of the open chat. Without a chat, it shows the model for new chats.
-A chat switch writes the chat name and its recent messages into the history. A retry or a branch change writes the messages after the changed point.
-
-### Message actions
-
-The scrollback belongs to the terminal, so a click on a message in it has no effect. Use the message list or the keys below.
-A dim action bar under the last message shows the keys. The keys work while the composer is empty.
-
-| Key | Action |
-| --- | --- |
-| ← and → | Show the previous or next alternative of the last message. The bar shows the position, for example `‹ 2/3 ›`. |
-| → at the newest reply | Generate another reply. The earlier replies stay as alternatives. |
-| ↑ | Edit the last message. The edit adds a new version. The original stays as an alternative. |
-| Ctrl+R | Regenerate the last reply. After an edited user message, generate its reply. |
-| Esc twice | Open the message list of the open branch, newest first. |
-
-Select a message in the list with the keyboard or a click. The action menu of the message has these items:
-
-- **Rewind to here** makes the message the end of the branch. Later messages stay in the tree.
-- **Edit** adds a new version of the message.
-- **Regenerate this reply** rewinds to the user message before a reply, then generates a new reply.
-- **Alternatives** lists the versions of the message. Select one to show it.
-- **Branch into a new chat** copies the branch up to the message into a new chat and opens it.
-- **Hide from the prompt** keeps the message in the chat but removes it from the next requests. **Include in the prompt** reverses it.
-- **Copy the text** sends the text to the clipboard with OSC 52. Some terminals block this sequence.
-
-`/continue` sends the chat with an instruction to continue the last reply. The result is a new version of the reply with the new text at its end. The original reply stays as an alternative.
-`/impersonate` sends the chat with an instruction to write the next message of your persona. The text goes into the composer. Edit it, then press Enter to send it. The chat stores no message until you send it.
-`/chats` lists the chats with their names. The menu also renames or deletes the open chat. A deletion asks for confirmation and removes the chat with its history.
-
-Steps before a reply have their own small gray bubbles: `✻` thinking, `↗` web calls, `⧉` MCP tools (`mcp__` names), and `⚙` other tools.
-A step shows a spinner while it runs and `✓` after its result. Ctrl+O expands or collapses the steps of the active reply. The history keeps the steps collapsed.
-The terminal builds steps from the `reasoning_delta`, `tool_call`, and `tool_result` runtime events. The event `text` holds the delta, the call name with its arguments, or the result.
-
-A chat pins its provider settings and plugins. A changed setup stops the next reply. The terminal then offers `/adopt` and keeps the unsent message in the composer.
-
-### First setup
-
-The terminal opens the provider menu when no provider profile exists. The menu lists OpenRouter, Anthropic, Google Gemini, OpenAI, and a local or custom server.
-The menu shows the connection status of each vendor. The key form for a vendor requires a pasted API key.
-The form rejects a key whose prefix belongs to another vendor: `sk-or-` (OpenRouter), `sk-ant-` (Anthropic), `AIza` (Gemini), or `sk-` (OpenAI).
-RustyTavern does not read API keys from environment variables.
-
-The custom server form requires a server URL. The key is optional for that kind.
-The form saves a profile named after the vendor. The terminal then loads the model catalog of that provider.
-The catalog load tests the key. The OpenRouter catalog is public, so the terminal first sends the key to `https://openrouter.ai/api/v1/key`.
-A rejected key shows `The provider rejected the API key.` instead of a model list. Use `/provider` to paste a new key.
-The `/model` list loads all connected catalogs at the same time. Each row starts with its provider name. A failed catalog does not hide the other catalogs.
-The list sorts models from the newest release to the oldest and shows each release date. A tab bar shows `★ Recommended`, `All`, and one tab for each provider.
-Left and Right change the tab. A click on a tab also changes it.
-A model selection while a chat is open offers `/adopt` for that chat.
-The model list shows recommended roleplay models first, with context length and price. Typing filters the list.
-
-### Characters
-
-The `/character` menu adds a character from a file or from a web address.
-The file browser starts in `~/Downloads`. It lists folders and PNG, JSON, and CHARX files. Type to filter the list.
-The web address form accepts a `chub.ai` or `realm.risuai.net` address. The terminal selects the source from the address.
-The form also accepts a dropped file path. The terminal removes quotes, shell escapes, and a leading `~/`.
-The essential Chub and RisuRealm source plugins download the card.
-A preview shows the card before the import. The store does not change until you press Enter.
-The preview has four tabs: Overview, Greetings, Lorebook, and Prompts. The Overview tab shows the card picture.
-The terminal uses the Kitty, iTerm2, or Sixel image protocol when available. Other terminals show colored half blocks.
-A Chub card is JSON and has no picture.
-
-### Ownership
-
-The CLI owns rendering, input, and forms. The database keeps the selected chat, character, and persona. The library owns durable records and product operations.
-Slash commands call typed operations without shell conversion. The database remains the history authority.
-The history shows a bounded window of recent messages and marks truncated text. Exports retain full history.
-The request form can write the complete request to a file. The terminal permits one active operation and retains runtime leases.
-The terminal grants a source capability only after an explicit confirmation.
-The setup form saves a pasted key as `api_key` in `config.toml`. A session records only the reference `config:NAME`.
-
 ## CLI reference
 
-The binary name is `rustytavern-cli`. The binary opens an interactive conversation when the caller supplies no subcommand.
-The terminal requires an interactive input and output device. The remaining sections define the script interface.
+The `rustytavern-cli` binary opens the web app when you omit the command.
+Run `rtcli --help` to list commands. Script commands work without a browser or a web build.
 The global `--home PATH` option selects the home directory. The default is `RUSTYTAVERN_HOME`, then `~/.rustytavern`.
 The home directory holds two files: `config.toml` for every setting and `rustytavern.db` for cards, personas, sessions, and plugin state.
 The application writes `config.toml` with owner-only permissions. A save keeps your comments and key order. An unknown setting is an error.
@@ -394,20 +244,16 @@ env = { GITHUB_TOKEN = "ghp_..." }
 [plugins.lighthouse-notes]           # an installed plugin
 path = "/path/to/lighthouse-notes"
 grants = ["prompt.contribute:before_character", "prompt.contribute:after_character"]
-
-[extensions.rose]
-user_bubble = "#ff5f87"
-assistant_bubble = "magenta"
 ```
 
 | Key | Meaning |
 | --- | --- |
 | `default_provider` | The provider profile for new chats. |
 | `providers.NAME` | One provider profile. `api_key` stores the key in this file. The limits are the model limits. |
-| `prompt` | The prompt options for new chats. A chat uses the lower limit of `prompt` and its provider. `/adopt` applies the table to the open chat. `memory_interval` sets the memory updates. |
+| `prompt` | The prompt options for new chats. A chat uses the lower limit of `prompt` and its provider. `session configure SESSION_ID` applies the table to a chat. `memory_interval` sets the memory updates. |
 | `plugins.enabled` | The enabled installed plugin IDs. The essential plugins are always on. |
 | `plugins.NAME` | The configuration of one plugin. A table with `path` is an installed plugin. |
-| `extensions.NAME` | One enabled extension. |
+| `extensions.NAME` | The library preserves appearance settings for embedded applications. |
 
 The `config show` command prints the configuration and hides API keys and MCP environment values.
 
@@ -496,7 +342,7 @@ The `--events` option prints NDJSON. Each event contains `type` and `generation_
 A text event contains `text`. A usage event contains `usage`.
 A terminal event can contain the full draft in `text`. A failed event contains `error.code` and `error.message`.
 The optional `missed_events` field signals an observer gap. The caller should use the durable final record after a gap.
-Ctrl+C requests cancellation and waits for terminal persistence. The runtime saves usage before it emits a usage event.
+Press Ctrl+C to cancel a generation. The CLI waits for the daemon to save the result. The runtime saves usage before it emits a usage event.
 Failure, cancellation, and recovery retain saved usage.
 
 ### Chat management
@@ -543,7 +389,7 @@ Replay runs pure compilation and compares the result with the saved request. Rep
 ### Plugins and extensions
 
 A plugin changes agent behavior or adds content to the agent context.
-An extension changes only the application appearance.
+Embedded applications can use extensions for appearance settings.
 
 The standard agent includes the essential plugins: the agent loop, `web_fetch`, skills, MCP tools, and the card sources.
 The provider runs its native web search: `openrouter:web_search` on OpenRouter, `web_search` on OpenAI and Anthropic, and Google Search on Gemini. A custom endpoint has no web search.
@@ -557,9 +403,9 @@ The [plugins module](../crates/tavern/README.md) lists each plugin ID, grant, an
 | `plugins.skills.paths` | Each directory holds `NAME/SKILL.md` skills. The default is `HOME/skills`. |
 | `plugins.mcp.servers.NAME` | One MCP server with `command`, `args`, and `env`, or one `url`. |
 
-The `chat --events` command prints a `tool_call` and a `tool_result` event for each tool call. The terminal shows each tool call as a step.
+The `chat --events` command prints a `tool_call` and a `tool_result` event for each tool call. The web app shows each tool call under **Activity**.
 A tool in `confirm_tools` waits for approval. The runtime emits a `tool_approval` event with the call name, its arguments, and a `call_id`.
-The terminal asks for the y key. Parallel calls wait together, and the terminal asks about each call in order. `GenerationHandle::approver` lists the calls that wait.
+The web app asks for a decision on each call.
 The `chat` command declines the call unless the global `--approve-tools` option is present. The model receives a declined call as a skipped result. The runtime pauses the deadline from the first approval request to the last decision.
 A call to an unknown tool, or a call with invalid arguments, returns its reason to the model as a skipped result. The model can then call the tool again or reply.
 A repeated truncated reply emits a `draft_reset` event. Its `text` holds the kept draft. The `chat` command starts a new line with the kept draft.
@@ -582,8 +428,8 @@ The `--preview` option prints the complete card and does not save it.
 Ctrl+C cancels a source or plugin operation.
 The [installed plugin guide](developer.md#installed-plugins) includes the manifest and implementation instructions. The [example index](../crates/tavern/examples/README.md) links executable examples.
 
-Each `[extensions.NAME]` table in `config.toml` is one enabled extension. The `extension list` command prints them. The terminal reads them at start.
-The [extension guide](developer.md#extensions) defines the theme fields.
+The `extension list` command prints the [extensions](developer.md#extensions) in `config.toml`.
+The web app ignores these settings. Use **App settings → Appearance** to change text size and message spacing.
 The command help lists current commands and flags.
 
 ### Session and persona exports
@@ -699,10 +545,11 @@ The database upgrade adds books from existing cards to the library.
 The prompt uses the character book once, even when you also select its library copy.
 Select any additional books that you want the chat to use.
 
-### Terminal controls
+### Web app
 
-The `/worldbook` menu provides import, export, Add, and Remove actions. Each binding action appends a configuration revision.
-The action rejects a stale version or an active generation.
+Open **Library → Worldbook library** to manage books.
+Open **Chat settings → Worldbooks** to select books for a chat.
+Each change to the selection adds a configuration revision.
 
 ### Script commands
 
@@ -884,6 +731,6 @@ rustytavern model discover PROVIDER --endpoint URL
 rustytavern model select PROVIDER MODEL
 ```
 
-Each discovery filter is optional. Rig lists the models. The Rig model catalog supplies the modalities, parameters, prices, and limits. A custom endpoint gets the facts of a model that the catalog knows by ID. The `/model` command loads the catalogs of all connected providers and opens one model chooser.
+Each discovery filter is optional. Rig lists the models. The Rig model catalog supplies the modalities, parameters, prices, and limits. A custom endpoint gets the facts of a model that the catalog knows by ID. The [model picker](web.md#model-settings) lists models for the selected provider.
 Selection updates the provider profile. An existing session still requires explicit configuration adoption.
-The [catalog contract](compatibility.md#model-catalog) distinguishes advertised capabilities from verified behavior. The integrated CLI and terminal gate remains pending.
+The [catalog contract](compatibility.md#model-catalog) distinguishes advertised capabilities from verified behavior.

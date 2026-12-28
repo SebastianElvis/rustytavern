@@ -34,7 +34,7 @@ pub struct Configuration {
     pub default_provider: Option<String>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub providers: BTreeMap<String, ProviderProfile>,
-    /// The prompt options for new chats. The `/adopt` command applies them to the open chat.
+    /// The prompt options for new chats.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prompt: Option<PromptOptions>,
     #[serde(skip_serializing_if = "PluginSettings::is_empty")]
@@ -481,7 +481,7 @@ impl CredentialResolver for ConfigCredentials {
             .ok_or_else(|| {
                 Error::new(
                     "configuration",
-                    format!("The provider profile {name} has no API key. Use /provider."),
+                    format!("The provider profile {name} has no API key."),
                 )
             })
     }

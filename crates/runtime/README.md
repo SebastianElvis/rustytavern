@@ -11,7 +11,7 @@ The crate runs durable character generations with the [Rig](https://crates.io/cr
 - The `source` module exports public artifact fetching and the Chub and RisuRealm adapters.
 - The `plugin` module exports `RuntimePlugin`, `PluginContext`, `PluginRegistry`, and prompt hooks. The `plugin::process` module hosts external card sources.
 - The `phases` module defines the prompt hook phases.
-- The `memory` module keeps the chat summary and the facts, and builds their prompt sections.
+- The `memory` module stores the chat summary and facts. A manual update requires a positive memory interval.
 
 The `created` field on `GenerationHandle` identifies the original writer for an idempotency key.
 

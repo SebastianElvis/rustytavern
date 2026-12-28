@@ -56,7 +56,6 @@ async fn one_daemon_owns_a_home_until_shutdown() {
 async fn browser_access_limits_and_settings_conflicts() {
     let home = tempfile::tempdir().unwrap();
     let root = home.path();
-    fs::write(root.join("index.html"), "test").unwrap();
     fs::write(
         root.join("config.toml"),
         "[providers.sample]\nkind = 'custom'\nmodel = 'fixture'\napi_key = 'test-only-value'\n",
@@ -76,6 +75,19 @@ async fn browser_access_limits_and_settings_conflicts() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     let connection: Connection = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    for command in [None, Some("web")] {
+        let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_rustytavern-cli"))
+            .arg("--home")
+            .arg(root)
+            .args(command)
+            .output()
+            .await
+            .unwrap();
+        assert!(!output.status.success());
+        let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert_eq!(error["code"], "missing_ui");
+    }
+    fs::write(root.join("index.html"), "test").unwrap();
     let http = Client::builder().no_proxy().build().unwrap();
     let url = |path: &str| format!("http://127.0.0.1:{}/api/v1/{path}", connection.port);
     let get = || http.get(url("bootstrap"));

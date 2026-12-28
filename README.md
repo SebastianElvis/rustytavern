@@ -4,13 +4,14 @@
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
 RustyTavern supports persistent character conversations on your computer.
-The terminal and [browser](docs/web.md) use the same local Rust daemon.
+The [web app](docs/web.md) provides the chat interface. The CLI runs commands and scripts.
+Both use the same local Rust daemon.
 The daemon runs the RustyTavern library.
 
 > [!WARNING]
 > RustyTavern is alpha software. The data formats and the plugin API can change in any release.
 
-![RustyTavern terminal demo](docs/assets/demo.gif)
+![The web app design shows a character chat.](docs/assets/web-chat.svg)
 
 ## Features
 
@@ -42,32 +43,25 @@ The local build and the release archives include the following aliases.
 | Binary | Alias | Purpose |
 | --- | --- | --- |
 | `rustytavernd` | `rtd` | The daemon serves the browser and the HTTP API on this computer. |
-| `rustytavern-cli` | `rtcli` | The CLI runs the terminal and script commands. The `rustytavern` alias supports existing scripts. |
+| `rustytavern-cli` | `rtcli` | The CLI opens the web app and runs commands. The `rustytavern` alias supports existing scripts. |
 
 A Rust-only build uses `cargo build --locked -p rustytavern-cli`.
 It creates both binaries. The browser also needs the web build.
 
 ## Quick start
 
-- Run `rtcli web` to open the browser. Connect a provider. Import a character or try Mira. Create a persona.
-- Run `rtcli` to open the terminal. Use `/provider`, `/character` and `/new` to set up a chat.
-- The CLI starts the daemon if necessary. The daemon stays active after the CLI exits.
-- Run `rtd --open` to start the daemon in the foreground and open the browser.
+- Run `rtcli` or `rtcli web` to open the web app. The CLI starts the daemon if necessary.
+- Follow the [first chat guide](docs/web.md#first-chat) to connect a provider and start a chat.
+- Run `rtcli --help` to list commands. Run `rtcli session list` to list chats.
+- Run `rtd --open` to start the daemon in the foreground and open the web app.
 - Run `rtcli stop` to stop the daemon.
-
-| Command | Action |
-| --- | --- |
-| `/provider` | Connect a model provider. |
-| `/model` | Select a model. |
-| `/persona` | Select your persona. |
-| `/settings` | Open all other settings. |
 
 RustyTavern keeps its data in `~/.rustytavern`.
 The `config.toml` file holds every setting, including API keys.
 The `rustytavern.db` file holds cards, personas, sessions, and plugin state.
 RustyTavern does not read API keys from environment variables.
 
-The [user guide](docs/user-guide.md) explains the terminal, the script commands, and the configuration file.
+The [user guide](docs/user-guide.md) explains the web app, CLI commands and configuration file.
 
 ## Script example
 
@@ -109,7 +103,7 @@ The workspace contains six Rust crates.
 | [`rustytavern-runtime`](crates/runtime/README.md) | Providers, the agent runtime, and plugin contracts. |
 | [`rustytavern`](crates/tavern/README.md) | The assembled library and the essential plugins. |
 | [`rustytavern-server`](crates/server/README.md) | The local HTTP API and browser server. |
-| [`rustytavern-cli`](crates/cli/README.md) | The terminal app and the script interface. |
+| [`rustytavern-cli`](crates/cli/README.md) | The CLI and daemon binaries. |
 
 ## Contributing
 

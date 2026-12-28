@@ -1027,7 +1027,7 @@ impl Runtime {
         if interval == 0 && force {
             return Err(Error::new(
                 "memory_off",
-                "The memory of this chat is off. Set a memory interval in /settings.",
+                "Set a positive memory interval to enable memory for this chat.",
             ));
         }
         let pending = current.pending(&history);

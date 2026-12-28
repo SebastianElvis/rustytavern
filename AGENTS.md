@@ -4,8 +4,9 @@ This file gives instructions to AI coding agents. Human contributors read [CONTR
 
 ## Project
 
-RustyTavern is a Rust library and terminal app for persistent character conversations.
-It has no web server and no web frontend.
+RustyTavern supports persistent character conversations.
+The web app provides the chat interface. The CLI runs commands and scripts.
+Both use the same local Rust daemon.
 The [product roadmap](docs/product.md) defines the target features.
 
 ## Commands
@@ -20,7 +21,8 @@ Run these commands from the repository root. Use `--locked` on every Cargo comma
 | Format | `cargo fmt --all` |
 | Lint | `cargo clippy --locked --workspace --all-targets -- -D warnings` |
 | Dependency policy | `cargo deny check` |
-| Run the terminal app | `cargo run --locked -p rustytavern-cli -- --home ./home` |
+| Build the CLI, daemon and web app | `./scripts/build-local.sh` |
+| Open the web app | `./target/debug/rtcli --home ./home` |
 
 Run the format, lint, and test commands before you finish a task.
 Do not run the ignored `live_providers` test. It sends paid requests.
@@ -33,15 +35,17 @@ Do not run the ignored `live_providers` test. It sends paid requests.
 | `crates/session` | `rustytavern-session`: sessions, prompt compilation, SQLite storage. |
 | `crates/runtime` | `rustytavern-runtime`: Rig providers, the agent runtime, plugin contracts, prompt phases. |
 | `crates/tavern` | `rustytavern`: the assembled library, configuration, extensions, and essential plugins. |
-| `crates/cli` | `rustytavern-cli`: the `rustytavern` binary, the Ratatui terminal, and the script commands. |
+| `crates/server` | `rustytavern-server` owns the local HTTP API and serves the web app. |
+| `crates/cli` | The crate builds `rustytavern-cli` and `rustytavernd`. |
+| `web/` | The web app uses React and TypeScript. |
 | `docs/` | User, developer, architecture, compatibility, and product guides. |
 | `docs/schemas/` | JSON schemas for native exports. |
 | `docs/assets/` | TikZ figure sources and rendered figures. |
 
 ## Rules
 
-- Keep the dependency direction: core, then session, then runtime, then tavern, then cli. A lower crate must not import a higher crate.
-- Keep terminal code in `crates/cli`. The library has no terminal dependency.
+- Keep the dependency direction: core, then session, then runtime, then tavern, then server, then cli. A lower crate must not import a higher crate.
+- Keep the user interface in `web/`. Keep CLI commands in `crates/cli`.
 - Change the crate that owns the behavior. Do not duplicate logic across crates.
 - Do not change a data format or the database schema without a new schema version and a migration.
 - Do not read API keys from environment variables in product code. Keys live in `config.toml`.
@@ -55,4 +59,4 @@ Do not run the ignored `live_providers` test. It sends paid requests.
 
 - Update the crate README and the matching guide in `docs/` with each behavior change.
 - Write documentation, code comments, and commit messages in Simplified Technical English (ASD-STE100): short sentences, one idea in each sentence, active voice, simple tenses, one term for each concept.
-- Use Conventional Commits for commit messages and pull request titles, for example `feat(terminal): add a zoom key`.
+- Use Conventional Commits for commit messages and pull request titles, for example `feat(web): add a zoom key`.

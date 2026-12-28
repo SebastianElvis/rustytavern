@@ -7,8 +7,6 @@ all-features = true
 # The check fails on each vulnerability and each yanked crate.
 yanked = "deny"
 ignore = [
-  # These crates have no maintained release. No upgrade path exists yet.
-  { id = "RUSTSEC-2025-0141", reason = "syntect uses bincode 1 to load its bundled syntax sets." },
   { id = "RUSTSEC-2024-0449", reason = "rig-cassette uses serde_yaml only in tests." },
 ]
 

@@ -2,7 +2,7 @@
 
 RustyTavern gives a local character the ability to help through action, media, memory, and realtime conversation.
 The character keeps its identity across sessions through cards, personas, worldbooks, and durable history.
-The Rust library supplies the harness. The interactive CLI and script interface expose the same product behavior.
+The Rust library supplies the harness. The web app provides the chat interface. The CLI runs commands and scripts.
 The [local Rust daemon](web.md) supports one user on one computer.
 The CLI and browser use the same HTTP API.
 The [browser design](web-design.md) follows the familiar chat layout of RisuAI and SillyTavern.
@@ -19,7 +19,7 @@ The [web release plan](web.md#delivery-plan) defines separate acceptance tests f
 ## Horizon 1: A character that can act
 
 **Principle:** A useful character must complete bounded tasks and show its actions.
-**Product form:** The MVP is a local character agent through a Rust library, interactive CLI, and script interface.
+**Product form:** The MVP is a local character agent through a Rust library, web app and CLI.
 
 | Story ID | User story |
 | --- | --- |
@@ -34,7 +34,7 @@ The [web release plan](web.md#delivery-plan) defines separate acceptance tests f
 
 **Observable exit criteria:**
 
-- A user imports identity records, discovers a model, and completes a tool-assisted task through the terminal.
+- A user imports identity records, discovers a model, and completes a tool-assisted task through the web app.
 - A library caller completes the same task through typed operations.
 - A task uses an MCP tool and web search or fetch with explicit grants and inspectable results.
 - The host bounds steps, requests, elapsed time, and result sizes. The host stops a denied, cancelled, failed, or exhausted task with durable records.
@@ -43,7 +43,7 @@ The [web release plan](web.md#delivery-plan) defines separate acceptance tests f
 ## Horizon 2: A character that can see and speak
 
 **Principle:** The user can choose the most useful form of input and output for a task.
-**Product form:** The character handles media files and recorded speech through the same local library and CLI.
+**Product form:** The character handles media files and recorded speech through the same local library, web app and CLI.
 
 | Story ID | User story |
 | --- | --- |
@@ -56,7 +56,7 @@ The [web release plan](web.md#delivery-plan) defines separate acceptance tests f
 
 **Observable exit criteria:**
 
-- A terminal user and a library caller each complete image-input, speech-recognition, speech-synthesis, and image-generation workflows.
+- A web app user and a library caller each complete image-input, speech-recognition, speech-synthesis, and image-generation workflows.
 - Each workflow retains typed artifacts, provenance, and conversation links across restart and export.
 - The host enforces format and size limits, grants, cancellation, and credential exclusion for each media operation.
 - The product distinguishes provider advertisements from verified operation support and reports unsupported combinations explicitly.
@@ -112,7 +112,7 @@ The roadmap defines required outcomes. The implementation evidence does not esta
 
 The core host owns persistence, permissions, cancellation, resource limits, and bounded execution loops.
 Plugins change agent behavior or add content to the agent context. A user can install a third-party plugin from a local directory.
-Extensions change only the application appearance, such as the message bubbles.
+Embedded applications can use extensions for message colors.
 The [architecture](architecture.md#target-runtime) defines those boundaries. The [developer guide](developer.md) defines current technical contracts.
 The [compatibility guide](compatibility.md) records tested behavior and open limits.
-No horizon claims complete SillyTavern or RisuAI parity. Each exit criterion requires observable library and terminal evidence.
+No horizon claims complete SillyTavern or RisuAI parity. Each exit criterion requires evidence from the library and the web app.
