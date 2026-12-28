@@ -35,6 +35,7 @@ The chat shows your messages on the right and character replies on the left.
 Chat requires no image or video model. You can configure either model or both.
 Clear **Include chat context** in **Generation options** to omit chat history, memory and character defaults.
 **Generate prompt** fills the image description or video motion from the chat. Both forms use your edits.
+**Scene description** grows to fit the prompt. Each image prompt from the chat has separate lines for the scene, style, character, user and framing.
 **Reference image** accepts a portrait, a previous image or an upload when the model supports it.
 Select **Regenerate** below an image or video to request a new result with the same prompt.
 The paperclip attaches an image. The wrench opens **Tools**.

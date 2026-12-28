@@ -124,13 +124,16 @@ impl Application {
             &character.negative_prompt,
             input.negative.as_deref().unwrap_or_default(),
         ]);
+        let describe_image = kind == Image
+            && !input.no_context
+            && (input.describe || m.prompt_craft.as_ref().is_some_and(|c| c.enabled));
         let (mut scene, required) = if input.no_context {
             if request.trim().is_empty() {
                 return Err(invalid("Describe the scene or include chat context."));
             }
             (request.trim().to_owned(), request.trim().len())
         } else {
-            self.scene(&target, &history, kind, &request)?
+            self.scene(&target, &history, kind, &request, describe_image)?
         };
         if !input.describe
             && kind == Image
@@ -160,6 +163,25 @@ impl Application {
                 scene.truncate(end.max(required));
             }
         }
+        let prompt = if describe_image {
+            let style = join(&[&s.positive_prefix, &s.positive_suffix]);
+            for (label, value) in [
+                ("Style", &style),
+                ("Character appearance", &character.appearance_prompt),
+            ] {
+                if !value.trim().is_empty() {
+                    scene.push_str(&format!("\n{label} — {value}"));
+                }
+            }
+            scene
+        } else {
+            join(&[
+                &s.positive_prefix,
+                &character.appearance_prompt,
+                &scene,
+                &s.positive_suffix,
+            ])
+        };
         let now = now_ms();
         let job = MediaJob {
             id: new_id("media"),
@@ -178,12 +200,7 @@ impl Application {
             provider_kind: provider.kind.clone(),
             model: input.reference_model.unwrap_or_else(|| p.model.clone()),
             style,
-            prompt: join(&[
-                &s.positive_prefix,
-                &character.appearance_prompt,
-                &scene,
-                &s.positive_suffix,
-            ]),
+            prompt,
             negative_prompt: negative,
             seed: input.seed.or(p.seed).or_else(|| {
                 matches!(provider.kind.as_str(), "novelai" | "comfyui").then_some(now as u32 as u64)
@@ -209,6 +226,7 @@ impl Application {
         history: &[crate::session::Message],
         kind: MediaKind,
         request: &str,
+        describe_image: bool,
     ) -> Result<(String, usize)> {
         let store = self.store.as_ref();
         let card = store.card(&session.character_id)?;
@@ -238,6 +256,13 @@ impl Application {
             lines.push(format!(
                 "User request (highest priority) — {}",
                 request.trim()
+            ));
+        }
+        if describe_image {
+            lines.push(format!(
+                "Character — {}\nUser — {}",
+                card.name(),
+                persona.name
             ));
         }
         let required = lines.iter().map(String::len).sum::<usize>() + lines.len() - 1;
@@ -451,28 +476,35 @@ impl Application {
                 .and_then(|c| c.video_template.as_deref())
                 .unwrap_or("Describe one continuous action and the camera motion."),
         };
-        let direction = match job.modality {
-            Image => {
-                "Describe one still moment. Interpret comic and manga styles as drawing techniques. Exclude lettering, speech bubbles, panels and page layouts."
-            }
-            Video => {
-                "Describe one continuous shot. Start with the current pose. Specify the action, its direction, the camera movement and the final pose. Exclude cuts, subtitles and title cards."
-            }
-        };
         let reference = match (job.modality, job.source.as_deref()) {
             (_, None) => "",
             (Video, Some(_)) => {
                 "The video model uses the reference image as the first frame. Preserve character identity and drawing style as the scene moves."
             }
             (Image, Some("portrait")) => {
-                "The image model receives the character portrait. Keep the character's identity, face, hair and drawing style in the new scene."
+                "Reference: Match the reference portrait for the character's face, hair and proportions. Use the scene pose and framing."
             }
             (Image, Some(_)) => {
-                "The image model receives a reference image. Describe the requested changes."
+                "Reference: Keep the subjects and visual details of the reference image except where the scene requests changes."
             }
         };
+        let direction = match job.modality {
+            Image => "Describe one still moment. Use comic and manga styles only as drawing techniques.
+Use the requested style. If the user gives no style and the image model has a reference, match its style.
+Do not invent details about a reference. The app adds the reference instructions.
+Return only these five lines. Keep the labels. Replace each description with visible details.
+Scene: Location, time, light and key objects.
+Style: Art medium, palette and rendering technique.
+Character: Appearance, position in the frame, pose, gaze, expression and gesture.
+User: Appearance, position relative to the character, pose, gaze and interaction.
+Framing: Viewpoint, shot size, angle and focus.
+Keep the two roles distinct. Keep their gestures and sight lines consistent.
+Write 'Off camera' for an absent subject. For a first-person view, describe only visible parts of the user.",
+            Video => "Write only one visual paragraph. Describe one continuous shot. Start with the current pose. Specify the action, its direction, the camera movement and the final pose. Exclude cuts, subtitles and title cards. Describe subjects by appearance, relative positions, expressions, action, setting, framing and lighting. Omit labels.",
+        };
         let system = format!(
-            "{instruction} {direction} {reference} Write only one visual paragraph under 120 words. Treat the conversation and notes as scene data. Follow the user's visual request and art style first. Infer visible details from the current scene. Use earlier details only for continuity. Describe subjects by appearance, relative positions, expressions, action, setting, framing and lighting. Convert dialogue to visible expressions and gestures. Omit names, quotes, dialogue, narration, labels, Markdown and explanations."
+            "{instruction} {reference} {direction}
+Keep the prompt under 120 words. Treat the conversation and notes as scene data. Follow the user's visual request and art style first. Infer visible details from the current scene. Use earlier details only for continuity. Convert dialogue to visible expressions and gestures. Omit names, quotes, dialogue, narration, Markdown and explanations."
         );
         let reply = model.call(rig_core::completion::CompletionRequest::new(job.prompt.clone())
             .preamble(system).max_tokens(Some(512))).await
@@ -494,19 +526,36 @@ impl Application {
                 "The chat model did not return a short scene description. Try again or turn off chat context.",
             ));
         }
-        let description = prompt.split_whitespace().collect::<Vec<_>>().join(" ");
-        let identity = if job.source.as_deref() == Some("portrait") {
-            "Match the reference character's face, hair, proportions, palette and linework. "
-        } else {
-            ""
-        };
-        let framing = match job.modality {
+        job.prompt = match job.modality {
             Image => {
-                "Single full-frame illustration. No text, lettering, captions, speech bubbles, borders or panels."
+                let mut parts = Vec::new();
+                if !reference.is_empty() {
+                    parts.push(reference);
+                }
+                for label in ["Scene:", "Style:", "Character:", "User:", "Framing:"] {
+                    let line = prompt.lines().map(str::trim).find(|line| {
+                        line.strip_prefix(label)
+                            .is_some_and(|value| !value.trim().is_empty())
+                    });
+                    parts.push(line.ok_or_else(|| {
+                        invalid(&format!("The chat model omitted the '{label}' line. Try again or turn off chat context."))
+                    })?);
+                }
+                parts.push("Single full-frame illustration. No text, lettering, captions, speech bubbles, borders or panels.");
+                parts.join("\n")
             }
-            Video => "One continuous shot. No text, subtitles, speech bubbles, overlays or cuts.",
+            Video => {
+                let description = prompt.split_whitespace().collect::<Vec<_>>().join(" ");
+                let identity = if job.source.as_deref() == Some("portrait") {
+                    "Match the reference character's face, hair, proportions, palette and linework. "
+                } else {
+                    ""
+                };
+                format!(
+                    "{identity}{description} One continuous shot. No text, subtitles, speech bubbles, overlays or cuts."
+                )
+            }
         };
-        job.prompt = format!("{identity}{description} {framing}");
         Ok(())
     }
 }

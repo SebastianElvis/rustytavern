@@ -22,7 +22,10 @@ The command reuses the key from `config.toml`. It adds an image profile and a th
 Install FFmpeg for video. The daemon uses `ffprobe` to check video files.
 
 - Select **Image**. Enter a change in **Scene description** or leave the field empty.
-- Select **Generate prompt**. The chat model writes a visual description of one moment. You can edit the description. **Edit scene** restores your original request.
+- Select **Generate prompt**. The scene description box grows to fit the text. You can edit each line. **Edit scene** restores your original request.
+- The **Scene** and **Style** lines describe the setting, light and art style. The **Framing** line gives the viewpoint and camera angle.
+- The **Character** and **User** lines give separate positions and poses. The model uses **Off camera** for an absent person.
+- The **Reference** line tells the image model which features to keep. The chat model receives no reference image.
 - Select **Generate image**. The image model receives the edited description and the selected reference. If you skip **Generate prompt**, the app requests a description first.
 - The chat provider can charge for each description. Clear **Include chat context** to send your own prompt without a chat request.
 - For an earlier scene, open the message menu. Select **Illustrate this message**.

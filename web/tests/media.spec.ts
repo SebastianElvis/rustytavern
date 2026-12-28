@@ -43,6 +43,15 @@ test("The browser and CLI share media across restarts", async ({ page }) => {
   )
   const submissions: any[] = []
   const descriptions: string[] = []
+  const constraints =
+    "Single full-frame illustration. No text, lettering, captions, speech bubbles, borders or panels."
+  const scene = [
+    "Scene: A quiet dock at dusk.",
+    "Style: India ink with fine lines.",
+    "Character: The sailor leans left and holds a lamp out to the right.",
+    "User: A hand reaches in from the right to take the lamp.",
+    "Framing: First-person view at eye level.",
+  ].join("\n")
   const edits: Buffer[] = []
   let ready = false
   let editModels = false
@@ -131,7 +140,7 @@ test("The browser and CLI share media across restarts", async ({ page }) => {
       })
     if (url === "/prompt") {
       const graph = JSON.parse(Buffer.concat(chunks).toString()).prompt
-      if (graph["1"].inputs.seed === 77 && graph["1"].inputs.text.startsWith("A quiet dock."))
+      if (graph["1"].inputs.seed === 77 && graph["1"].inputs.text.includes(scene))
         return send({ prompt_id: "local" })
     }
     if (url === "/history/local")
@@ -139,7 +148,13 @@ test("The browser and CLI share media across restarts", async ({ page }) => {
         local: { outputs: { "1": { images: [{ filename: "file.png", type: "output" }] } } },
       })
     if (url === "/chat/completions") {
-      descriptions.push(Buffer.concat(chunks).toString())
+      const request = Buffer.concat(chunks).toString()
+      descriptions.push(request)
+      const content = request.includes("continuous shot")
+        ? "A quiet dock."
+        : request.includes("Missing pose")
+          ? scene.replace(/User:.*/, "User:")
+          : scene
       return send({
         id: "reply",
         object: "chat.completion",
@@ -148,7 +163,7 @@ test("The browser and CLI share media across restarts", async ({ page }) => {
         choices: [
           {
             index: 0,
-            message: { role: "assistant", content: "A quiet dock." },
+            message: { role: "assistant", content },
             finish_reason: "stop",
           },
         ],
@@ -255,14 +270,25 @@ negative_prompt="watermark"
       await page.screenshot({ path: join(process.env.CAPTURE_DIR, "image-compose.png") })
     await button("Generate prompt").click()
     const reviewed = page.getByRole("textbox", { name: "Scene description", exact: true })
-    await expect(reviewed).toHaveValue(/A quiet dock.*No text/)
+    await expect(reviewed).toHaveValue(scene + "\n" + constraints)
+    const fits = () => reviewed.evaluate((box) => box.scrollHeight <= box.clientHeight + 1)
+    expect(await fits()).toBe(true)
+    await expect(button("Generate image")).toBeInViewport({ ratio: 1 })
     expect(descriptions).toHaveLength(1)
     expect(descriptions[0]).toContain("Hello, Alex.")
     expect(descriptions[0]).toContain("She lights the lamp.")
-    expect(descriptions[0]).toContain("India ink, Green eyes")
-    await reviewed.fill("A quiet dock in the rain. No text.")
+    const context = JSON.parse(descriptions[0]).messages.at(-1).content
+    expect(context).toContain("Character — Lumen\nUser — Alex")
+    expect(context).toContain("Style — India ink")
+    expect(context).toContain("Character appearance — Green eyes")
+    expect(descriptions[0]).toMatch(/Scene:.*Style:.*Character:.*User:.*Framing:/)
+    expect(descriptions[0]).not.toContain("Reference:")
     if (process.env.CAPTURE_DIR)
       await page.screenshot({ path: join(process.env.CAPTURE_DIR, "review-visual.png") })
+    await reviewed.fill(scene.repeat(3))
+    expect(await fits()).toBe(true)
+    await expect(button("Generate image")).toBeInViewport({ ratio: 1 })
+    await reviewed.fill("A quiet dock in the rain. No text.")
     expect(submissions).toHaveLength(0)
     await button("Generate image").click()
     const imageProgress = page.getByRole("progressbar", { name: "Generating image" })
@@ -436,8 +462,9 @@ enabled=true
     await page.getByLabel("Reference image").selectOption("portrait")
     const before = descriptions.length
     await button("Generate prompt").click()
-    await expect(reviewed).toHaveValue(/Match the reference.*A quiet dock.*No text/)
+    await expect(reviewed).toHaveValue(/^Reference: Match the reference portrait.*\nScene: A quiet dock/)
     expect(descriptions.at(-1)).toContain("portrait")
+    expect(await fits()).toBe(true)
     await expect(button("Generate image")).toBeInViewport({ ratio: 1 })
     if (process.env.CAPTURE_DIR)
       await page.screenshot({ path: join(process.env.CAPTURE_DIR, "portrait.png") })
@@ -461,12 +488,19 @@ enabled=true
       await expect(page.getByAltText("Uploaded reference")).toBeVisible()
     }
     await useUpload()
+    await button("Generate prompt").click()
+    await expect(reviewed).toHaveValue(/^Reference: Keep the subjects/)
+    await page.getByLabel("Reference image").selectOption("none")
+    await expect(reviewed).toHaveValue("")
+    await page.getByLabel("Reference image").selectOption("upload")
     await reviewed.fill("A blue boat.")
     await button("Generate image").click()
     await expect.poll(() => edits.length).toBe(2)
-    expect(descriptions.length).toBe(before + 2)
+    expect(descriptions.length).toBe(before + 3)
     expect(descriptions.at(-1)).toContain("A blue boat.")
-    expect(edits[1].toString()).toContain("A quiet dock.")
+    expect(edits[1].toString()).toContain("Reference: Keep the subjects")
+    expect(edits[1].toString()).toContain(scene)
+    expect(edits[1].toString()).not.toContain("reference portrait")
     expect(edits[1].toString()).not.toMatch(/Hello, Alex|A blue boat/)
     expect(edits[1].includes(image)).toBe(true)
     await button("Video").click()
@@ -482,7 +516,7 @@ enabled=true
     await expect.poll(() => submissions.at(-1)?.image).toBe("data:image/png;base64," + png)
     expect(submissions.at(-1).prompt).toMatch(/A quiet dock.*continuous shot/)
     expect(descriptions.at(-1)).toContain("A sail moves in the wind.")
-    expect(descriptions.length).toBe(before + 3)
+    expect(descriptions.length).toBe(before + 4)
     editModels = false
     const mismatch = cli(
       "media",
@@ -613,8 +647,13 @@ api_key="fixture-value"
     await button("Image").click()
     await expect(page.getByText(/This model accepts text only/)).toBeVisible()
     await expect(page.getByLabel("Reference image")).toHaveCount(0)
+    await reviewed.fill("Missing pose")
     await button("Generate prompt").click()
-    await expect(reviewed).toHaveValue(/A quiet dock.*No text/)
+    await expect(page.getByRole("alert")).toContainText("The chat model omitted the 'User:' line.")
+    await button("Dismiss").click()
+    await reviewed.fill("")
+    await button("Generate prompt").click()
+    await expect(reviewed).toHaveValue(scene + "\n" + constraints)
     await page.getByText("Generation options").click()
     await page.getByLabel("Include chat context").uncheck()
     await page.getByLabel("Scene description").fill("A brass lantern.")

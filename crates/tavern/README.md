@@ -120,6 +120,9 @@ OpenUncensored checks the model operations before image generation. An empty sou
 Use `MediaInput::reference_model` for one OpenUncensored edit. The app removes card metadata from portrait uploads.
 Use `Application::prepare_media` to compose a scene. Set `MediaInput::describe` to keep the scene for the chat model. The model describes a still image or a continuous shot.
 Then call `Application::describe_media` before you preview or save the job. Supply an edited prompt to skip the chat request.
+The chat model writes five lines for an image. Each line needs one label from `Scene:`, `Style:`, `Character:`, `User:` and `Framing:`.
+The app rejects a missing or empty line. The app adds reference instructions when the image model receives a reference image.
+Keep these labels when you set `media.prompt_craft.image_template`.
 Save the job with `store.save_media(&job, None)`. The daemon or a library caller runs `Application::run_media`.
 `Application::regenerate_media` queues a new job for the same message. The new job starts with chat sharing off.
 See [Images and videos](../../docs/user-guide.md#images-and-videos).

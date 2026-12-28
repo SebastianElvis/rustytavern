@@ -64,6 +64,8 @@ Each sidebar item opens a page. Select a recent chat to return to the conversati
 - Select **Image** or **Video** in the composer. Select a profile for one request.
 - Clear **Include chat context** in **Generation options** to omit chat history, memory and character defaults.
 - **Generate prompt** uses one chat request to fill **Scene description** or **Motion and camera**. You can edit the text.
+- **Scene description** grows to fit your text. The panel scrolls for long prompts. **Generate image** stays in view.
+- Select the image profile and reference before you generate the prompt. A change to either restores your original request.
 - **Generate image** and **Generate video** request a description if you skip this step. The media model receives the description and the selected reference.
 - **Reference image** lists the portrait and previous images. **Upload** previews a local file. The app adds the file to the chat when you generate.
 - OpenUncensored uses the reference as the first frame of a video.
