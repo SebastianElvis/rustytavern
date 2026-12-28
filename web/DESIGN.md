@@ -175,7 +175,7 @@ The navigation column uses 20vw within a range of 260px to 304px.
 Sidebar pages and chat settings use a 720px content column.
 The navigation highlights the current page. Each settings row pairs an icon and a label with a summary.
 The summary moves below the label at 620px. The page title uses Georgia at 32px on desktop and 25px on small screens.
-The right panel uses 405px for chat actions and composer tools. Each column scrolls independently.
+The chat menu opens beside the ellipsis button. The right panel uses 405px for forms and tools. Each column scrolls independently.
 Messages use a 14px gap beside the portrait. At transcript widths of 600px or less, each portrait sits beside the name. The default gap between messages is 36px.
 
 | Maximum width | Change |

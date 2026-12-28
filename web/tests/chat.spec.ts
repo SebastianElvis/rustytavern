@@ -9,6 +9,7 @@ test.use({
   viewport: { width: 1440, height: 900 },
 })
 test("The CLI and the browser share a persistent chat", async ({ page }) => {
+  test.setTimeout(60000)
   const home = mkdtempSync(join(tmpdir(), "tavern-"))
   const cli = (...args: string[]) =>
     execFileSync("../target/debug/rustytavern-cli", ["--home", home, ...args], {
@@ -23,7 +24,21 @@ test("The CLI and the browser share a persistent chat", async ({ page }) => {
   )
   let turn = 0
   const catalogs: string[] = []
+  let indexed = 0
   const mock = createServer((req, res) => {
+    if (req.url === "/embeddings") {
+      let body = ""
+      req.on("data", (chunk) => (body += chunk))
+      req.on("end", () => {
+        const input = JSON.parse(body).input
+        indexed += input.length
+        const data = input.map((_: string, index: number) => ({
+          index, embedding: index === 1 ? [0, 1] : [1, 0],
+        }))
+        res.end(JSON.stringify({ data: data.reverse() }))
+      })
+      return
+    }
     req.resume()
     if (req.method === "GET") {
       catalogs.push(req.url!)
@@ -99,18 +114,9 @@ test("The CLI and the browser share a persistent chat", async ({ page }) => {
   page.on("pageerror", (e) => errors.push(e.message))
   try {
     cli("session", "list")
-    const { port, token } = descriptor()
+    const { port } = descriptor()
     const url = "http://127.0.0.1:" + port + "/api/v1/"
-    const link = await fetch(url + "control/web", {
-      method: "POST",
-      body: "{}",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: "Bearer " + token,
-      },
-    })
-    const fragment = (await link.json()).url
-    await page.goto(fragment)
+    await page.goto("http://127.0.0.1:" + port + "/")
     await expect(button("Connect provider")).toBeVisible()
     expect(page.url().includes("#")).toBe(false)
     await capture("empty")
@@ -203,12 +209,7 @@ test("The CLI and the browser share a persistent chat", async ({ page }) => {
     const submission = await submitted
     const body = submission.request().postDataJSON()
     const resend = async (data: unknown) =>
-      page.request.post(url + "commands", {
-        data,
-        headers: {
-          Authorization: submission.request().headers().authorization,
-        },
-      })
+      page.request.post(url + "commands", { data, headers: { "Sec-Fetch-Site": "same-origin" } })
     const duplicate = await resend(body)
     expect((await duplicate.json()).generation_id).toBe((await submission.json()).generation_id)
     expect(turn).toBe(1)
@@ -223,6 +224,10 @@ test("The CLI and the browser share a persistent chat", async ({ page }) => {
     cli("session", "rename", list[0].id, "The lighthouse")
     await page.reload()
     await expect(page.getByRole("heading", { name: "The lighthouse" })).toBeVisible()
+    const tab = await page.context().newPage()
+    await tab.goto("http://127.0.0.1:" + port + "/")
+    await expect(tab.getByRole("heading", { name: "The lighthouse" })).toBeVisible()
+    await tab.close()
     await capture("desktop")
     await button("Tools").click()
     await expect(page.getByText("MCP servers", { exact: true })).toBeVisible()
@@ -231,15 +236,84 @@ test("The CLI and the browser share a persistent chat", async ({ page }) => {
     await button("Close panel").click()
     await page.setViewportSize({ width: 390, height: 844 })
     await capture("mobile")
+    await button("More actions").click()
+    const actions = page.getByRole("group", { name: "Chat actions" })
+    await expect(actions.getByRole("button")).toHaveText([
+      "Memory",
+      "Inspect prompt",
+      "Rename",
+      "Export",
+      "Delete chat",
+    ])
+    await expect(button("Write as me")).toBeVisible()
+    await actions.getByRole("button", { name: "Memory" }).click()
+    await expect(button("Memory settings")).toBeEnabled()
+    await button("Close panel").click()
+    await expect(actions).toBeHidden()
+    await page.setViewportSize({ width: 320, height: 640 })
+    await expect(button("Continue")).toHaveCSS("height", "40px")
+    await page.setViewportSize({ width: 390, height: 844 })
     await button("Chat settings").click()
     await expect(page.getByRole("heading", { name: "Chat settings" })).toBeVisible()
     await capture("chat-settings")
+    await button("Memory").click()
+    await page.getByRole("textbox", {name: "Summary of this branch"}).fill("The lamp is lit.")
+    await field("Chat facts · One per line").fill("Alex likes tea.")
+    await button("Save memory").click()
+    await expect(button("Memory settings")).toBeEnabled()
+    await button("Memory settings").click()
+    await field("Memory interval").fill("0")
+    await field("Word interval").fill("2000")
+    await field("Pause automatic summaries").check()
+    await page.getByText("Summary placement", { exact: true }).click()
+    await page.getByRole("combobox", { name: "Summary position" }).selectOption("depth")
+    await field("Summary depth").fill("1")
+    await field("Recall relevant messages").check()
+    await capture("memory-settings")
+    await button("Save memory settings").click()
+    await expect(page.getByText("Manual", { exact: true })).toBeVisible()
+    const memory = JSON.parse(cli("memory", "show", list[0].id))
+    expect(memory.settings.word_interval).toBe(2000)
+    expect(memory.interval).toBe(0)
+    expect(memory.settings.position).toBe("depth")
+    expect(memory.memory.facts).toEqual(["Alex likes tea."])
+    await page.getByRole("textbox", {name: "Summary of this branch"}).fill("The lamp is dark.")
+    await button("Save memory").click()
+    await button("Restore previous").click()
+    await expect(page.getByRole("textbox", {name: "Summary of this branch"})).toHaveValue("The lamp is lit.")
+    await capture("memory")
+    await button("Memory settings").click()
+    await field("Embedding model (optional)").fill("test-embeddings")
+    await page.getByText("Retrieval settings", { exact: true }).click()
+    await field("Query messages").fill("1")
+    await field("Recent messages to protect").fill("1")
+    await button("Save memory settings").click()
+    await button("Index chat").click()
+    await expect(page.getByText("3 of 3 chunks indexed")).toBeVisible()
+    expect(indexed).toBe(3)
+    await button("Index chat").click()
+    await expect(button("Remove stored vectors")).toBeEnabled()
+    expect(indexed).toBe(3)
+    const inspection = JSON.parse(cli("prompt", "inspect", list[0].id, "--message", "Fog"))
+    expect(inspection.sections.find((s: any) => s.id === "plugin:memory:recall").text).toContain("Mira:")
+    page.once("dialog", (d) => d.accept())
+    await button("Remove stored vectors").click()
+    await expect(page.getByText("0 of 3 chunks indexed")).toBeVisible()
+    await button("Memory settings").click()
+    await field("Recall relevant messages").uncheck()
+    await button("Save memory settings").click()
+    await expect(button("Memory settings")).toBeVisible()
+    await button("Back").click()
     await button("Toggle navigation").click()
     await button("Library").click()
     await expect(button("Create persona")).toBeVisible()
     await expect(field("Message")).toBeHidden()
     await page.keyboard.press("Escape")
     await button("Toggle navigation").click()
+    await expect(button("Library")).toBeVisible()
+    await button("Chat actions").click()
+    await expect(actions.getByRole("button")).toHaveText(["Rename", "Export", "Delete chat"])
+    await page.keyboard.press("Escape")
     await expect(button("Library")).toBeVisible()
     await page.keyboard.press("Escape")
     await page.setViewportSize({ width: 1440, height: 900 })
@@ -319,6 +393,17 @@ test("The CLI and the browser share a persistent chat", async ({ page }) => {
     await page.getByText("Instructions", { exact: true }).click()
     await expect(page.getByRole("textbox", { name: "Main instruction" })).toBeVisible()
     await capture("prompt")
+    await page.getByText("Memory settings", { exact: true }).click()
+    await field("Memory interval").fill("12")
+    await field("Word interval").fill("600")
+    await button("Save defaults").click()
+    await button("App settings").click()
+    await expect(button("Prompt and memory")).toBeVisible()
+    expect(JSON.parse(cli("memory", "show", list[0].id)).interval).toBe(0)
+    await button("Prompt and memory").click()
+    await page.getByText("Memory settings", { exact: true }).click()
+    await expect(field("Memory interval")).toHaveValue("12")
+    await expect(field("Word interval")).toHaveValue("600")
     await button("Back").click()
     await button("Manage tools").click()
     await button("Add MCP server").click()
@@ -353,6 +438,13 @@ test("The CLI and the browser share a persistent chat", async ({ page }) => {
     await page
       .getByRole("textbox", { name: "Description", exact: true })
       .fill("# Lighthouse\n## Appearance\n- **Coat:** Yellow\n- **Hat:** Blue")
+    await page.getByText(/^Alternate greetings/).click()
+    await button("Add greeting").click()
+    await field("Greeting 3").fill("Welcome back, {{user}}.")
+    await page.getByText("Card details", { exact: true }).click()
+    await field("Tags (comma-separated)").fill("coast, harbor")
+    await page.getByText("Character note", { exact: true }).click()
+    await field("Note").fill("Remember the weather.")
     await capture("edit")
     await button("Save changes").click()
     await expect(button("Return to chat")).toHaveCount(0)
@@ -360,6 +452,9 @@ test("The CLI and the browser share a persistent chat", async ({ page }) => {
     expect(updated).toHaveLength(1)
     expect(updated[0].document.data.name).toBe("Mira II")
     expect(updated[0].id).not.toEqual(list[0].character_id)
+    expect(updated[0].document.data.alternate_greetings[1]).toBe("Welcome back, {{user}}.")
+    expect(updated[0].document.data.tags).toEqual(["coast", "harbor"])
+    expect(updated[0].document.data.extensions.depth_prompt.prompt).toBe("Remember the weather.")
     await button("Characters").click()
     await page.getByRole("button", { name: /^Mira II/ }).click()
     await expect(page.getByRole("heading", { name: "Appearance" })).toBeVisible()

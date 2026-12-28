@@ -466,7 +466,7 @@ impl Runtime {
                     saved.records.push(record);
                 }
                 saved.complete = true;
-                worker.compile_snapshot(&snapshot, &config, &saved)
+                worker.compile_snapshot(&snapshot, &config, &saved, GenerationMode::Reply)
             })
             .await
     }
@@ -492,8 +492,12 @@ impl Runtime {
                 })?;
                 let config =
                     serde_json::from_value(generation.snapshot["provider_config"].clone())?;
-                let compiled =
-                    worker.compile_snapshot(&generation.snapshot, &config, enrichment)?;
+                let compiled = worker.compile_snapshot(
+                    &generation.snapshot,
+                    &config,
+                    enrichment,
+                    generation.mode,
+                )?;
                 if serde_json::to_value(&compiled)? != *expected {
                     return Err(Error::new(
                         "nondeterministic_prompt",
@@ -592,11 +596,20 @@ impl Runtime {
         }
         let composition = &self.effective_lock;
         let mut snapshot = json!({"schema_version":2,"character_id":card.id,"character_document":card.document,"persona":persona,"session":session,"history":history,"submitted_text":message,"profile":self.profile.id(),"plugin_composition":composition,"plugin_state":state,"provider_config":config});
-        if session.options.memory_interval() > 0 {
-            let memory = memory::Memory::load(store, session)?.current(&history);
-            if !memory.is_empty() {
-                snapshot["memory"] = json!(memory);
+        let memory = memory::Memory::for_history(store, session, &history)?;
+        if !memory.is_empty() {
+            snapshot["memory"] = json!(memory);
+            let count =
+                memory::compact_count(&memory, &history, &session.options.memory_settings());
+            if count > 0 {
+                snapshot["schema_version"] = json!(3);
+                snapshot["compacted_messages"] = json!(count);
             }
+        }
+        let recall = memory::vectors::recall(store, session, &history, message)?;
+        if !recall.is_null() {
+            snapshot["schema_version"] = json!(3);
+            snapshot["recall"] = recall;
         }
         if !worldbooks.is_empty() {
             snapshot["worldbooks"] = json!(
@@ -823,6 +836,7 @@ impl Runtime {
         snapshot: &Value,
         config: &ProviderConfig,
         enrichment: &SavedEnrichment,
+        mode: GenerationMode,
     ) -> Result<CompiledRequest> {
         let session: crate::session::Session = serde_json::from_value(snapshot["session"].clone())?;
         let card = self.store.card(&session.character_id)?;
@@ -859,7 +873,21 @@ impl Runtime {
                 "The worldbooks differ from the saved input.",
             ));
         }
-        let mut plan = self.profile.draft_with_worldbooks(
+        let trigger = match mode {
+            GenerationMode::Continue => "continue",
+            GenerationMode::Impersonate => "impersonate",
+            GenerationMode::Reply
+                if session.head.as_deref() != history.last().map(|m| m.id.as_str())
+                    && !session
+                        .head
+                        .as_ref()
+                        .is_some_and(|id| session.hidden.contains(id)) =>
+            {
+                "regenerate"
+            }
+            GenerationMode::Reply => "normal",
+        };
+        let mut plan = self.profile.draft_for(
             &PromptInput {
                 card: &card,
                 persona: &persona,
@@ -870,10 +898,20 @@ impl Runtime {
                 counter: &ConservativeCounter,
             },
             &worldbooks,
+            trigger,
         )?;
         if let Some(memory) = snapshot.get("memory") {
             let memory: memory::Memory = serde_json::from_value(memory.clone())?;
-            prompt::apply_contributions(&mut plan, &memory.contributions())?;
+            memory.inject(&mut plan, &session.options.memory_settings())?;
+        }
+        if let Some(recall) = snapshot.get("recall") {
+            memory::vectors::inject(
+                &mut plan,
+                recall,
+                &history,
+                [card.nickname(), &persona.name],
+                &session.options.memory_settings(),
+            )?;
         }
         plan.profile = self.profile.id().into();
         plan.output_reserve = session.options.output_limit;
@@ -886,6 +924,51 @@ impl Runtime {
             self.composition_id(),
             &mut plan,
         )?;
+        // A checkpoint allows compaction only when the full prompt exceeds the budget.
+        let budget = session
+            .options
+            .context_limit
+            .saturating_sub(plan.output_reserve)
+            .saturating_sub(plan.protocol_margin);
+        if let Some(count) = snapshot["compacted_messages"].as_u64()
+            && plan.input_units > budget
+            && plan
+                .sections
+                .iter()
+                .any(|s| s.id == "plugin:memory:summary")
+            && plan
+                .sections
+                .iter()
+                .filter(|s| {
+                    s.mandatory || !matches!(s.source.as_str(), "history" | "example" | "lore")
+                })
+                .map(|s| s.units)
+                .sum::<usize>()
+                <= budget
+        {
+            let mut excess = plan.input_units - budget;
+            let ids = history
+                .iter()
+                .take(count as usize)
+                .map(|m| m.id.as_str())
+                .collect::<std::collections::BTreeSet<_>>();
+            plan.sections.retain(|section| {
+                if excess > 0
+                    && let Some(id) = section.id.strip_prefix("history:")
+                    && !section.mandatory
+                    && ids.contains(id)
+                {
+                    excess = excess.saturating_sub(section.units);
+                    plan.omissions.push(prompt::Omission {
+                        id: id.into(),
+                        reason: "memory_summary".into(),
+                    });
+                    return false;
+                }
+                true
+            });
+            plan.refresh()?;
+        }
         self.profile.select_context(&mut plan, &session.options)?;
         loop {
             let prepared = self.provider.prepare(&plan, &session.model, config)?;
@@ -941,8 +1024,9 @@ impl Runtime {
         let runtime = self.clone();
         let snapshot = generation.snapshot.clone();
         let config = config.clone();
+        let mode = generation.mode;
         let compiled = tokio::task::spawn_blocking(move || {
-            runtime.compile_snapshot(&snapshot, &config, &saved)
+            runtime.compile_snapshot(&snapshot, &config, &saved, mode)
         })
         .await
         .map_err(Error::context("runtime", "Prompt compilation failed."))??;
@@ -998,7 +1082,7 @@ impl Runtime {
     }
 
     /// The method updates the memory of a session with the session model.
-    /// Without `force`, the method waits for `memory_interval` new messages.
+    /// Without `force`, the method waits for a message or word trigger.
     /// The result holds `updated`, the memory, and the number of messages that wait for a later update.
     pub async fn update_memory(
         &self,
@@ -1008,35 +1092,48 @@ impl Runtime {
     ) -> Result<Value> {
         let runtime = self.composed().await?;
         let id = session_id.to_owned();
-        let (session, history, current, names) = self
+        let (session, history, mut checkpoint, names) = self
             .store_call(move |store| {
                 let session = store.session(&id)?;
                 let history = memory::visible(store, &session)?;
-                let current = memory::Memory::load(store, &session)?.current(&history);
+                let checkpoint = memory::Checkpoint::read(store, &session, &history, false)?;
                 let card = store.card(&session.character_id)?;
                 let persona = store.persona(&session.persona_id)?;
                 Ok((
                     session,
                     history,
-                    current,
-                    [card.name().to_owned(), persona.name],
+                    checkpoint,
+                    [card.nickname().to_owned(), persona.name],
                 ))
             })
             .await?;
-        let interval = session.options.memory_interval();
-        if interval == 0 && force {
+        let settings = session.options.memory_settings();
+        settings.validate()?;
+        if !settings.enabled && force {
             return Err(Error::new(
                 "memory_off",
-                "Set a positive memory interval to enable memory for this chat.",
+                "Enable summaries for this chat first.",
             ));
         }
+        let current = &checkpoint.memory;
         let pending = current.pending(&history);
-        if pending.is_empty() || interval == 0 || !force && pending.len() < interval {
+        if pending.is_empty() || !force && !memory::ready(&session, pending) {
             return Ok(json!({"updated":false,"memory":current,"pending":pending.len()}));
         }
-        let batch = memory::batch(pending);
-        let [instruction, input] = memory::request(&current, batch, &names);
+        let cap = if settings.max_messages == 0 {
+            pending.len()
+        } else {
+            settings.max_messages.min(pending.len())
+        };
+        let mut batch = memory::batch(&pending[..cap]);
         let config = session.configuration()?.provider_config;
+        let limit = session.options.context_limit.min(config.context_limit);
+        let output = if settings.response_tokens == 0 {
+            session.options.output_limit
+        } else {
+            settings.response_tokens
+        }
+        .min(config.output_limit);
         let section = |id: &str, role: Role, text: String| prompt::Section {
             id: id.into(),
             role,
@@ -1045,16 +1142,35 @@ impl Runtime {
             source: "memory".into(),
             mandatory: true,
         };
-        let mut plan = PromptPlan {
-            sections: vec![
-                section("instruction", Role::System, instruction),
-                section("input", Role::User, input),
-            ],
-            output_reserve: session.options.output_limit.min(config.output_limit),
-            ..Default::default()
+        let request = loop {
+            let [instruction, input] =
+                memory::request(current, batch, &names, &session, output, force)?;
+            let mut plan = PromptPlan {
+                sections: vec![
+                    section("instruction", Role::System, instruction),
+                    section("input", Role::User, input),
+                ],
+                output_reserve: output,
+                ..Default::default()
+            };
+            plan.refresh()?;
+            let request = runtime.provider.prepare(&plan, &session.model, &config)?;
+            if serde_json::to_vec(&request.body)?
+                .len()
+                .saturating_add(output)
+                .saturating_add(session.options.protocol_margin)
+                <= limit
+            {
+                break request;
+            }
+            if batch.len() <= 1 {
+                return Err(Error::new(
+                    "memory_overflow",
+                    "The next message and memory exceed the context limit. Reduce the summary or response length.",
+                ));
+            }
+            batch = &batch[..batch.len() / 2];
         };
-        plan.refresh()?;
-        let request = runtime.provider.prepare(&plan, &session.model, &config)?;
         let model = runtime
             .provider
             .model(&request, runtime.credentials.as_ref())?;
@@ -1064,10 +1180,13 @@ impl Runtime {
             reply = run.into_future() => reply.map_err(provider::map_error)?,
         };
         let last = batch.last().map(|m| m.id.as_str()).unwrap_or_default();
-        let next = memory::parse(&reply.output(), &current, last)?;
+        let mut next = memory::parse(&reply.output(), current, last)?;
+        if !settings.facts {
+            next.facts = current.facts.clone();
+        }
         let left = pending.len() - batch.len();
-        let saved = next.clone();
-        self.store_call(move |store| saved.save(store, &session))
+        checkpoint.memory = next.clone();
+        self.store_call(move |store| checkpoint.save(store, &session, &history, false))
             .await?;
         Ok(json!({"updated":true,"memory":next,"pending":left}))
     }

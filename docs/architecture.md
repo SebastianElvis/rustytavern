@@ -113,6 +113,7 @@ The project reuses libraries for general infrastructure. The project keeps its r
 | --- | --- | --- |
 | JSON and records | `serde`, `serde_json` | The importer enforces format policy and preserves unknown values. |
 | HTTP and TLS | `reqwest` | The host enforces endpoint grants, address checks, limits, and cancellation. |
+| Summary planning and compaction | `rig-memory` | The runtime uses Rig's summary plan and token estimates. SQLite owns the transcript and memory revisions. |
 | Model protocols and agent loop | `rig-core`, `rig-agent` | The runtime owns tool composition, durable drafts, usage records, leases, and error codes. |
 | SQLite | `rusqlite` | The store owns transactions, fencing, and the SQL schema. |
 | Errors | `thiserror` | The public error excludes private causes and credentials. |

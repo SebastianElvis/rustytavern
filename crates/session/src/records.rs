@@ -76,6 +76,7 @@ impl SessionConfiguration {
         Ok(digest(&serde_json::to_vec(&value)?))
     }
     fn validate(&self) -> Result<()> {
+        self.options.memory_settings().validate()?;
         if self.revision == 0
             || self.identity != self.hash()?
             || [

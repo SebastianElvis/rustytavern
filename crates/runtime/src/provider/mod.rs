@@ -5,6 +5,7 @@
 pub mod catalog;
 
 mod client;
+pub(crate) use client::base_url;
 mod request;
 pub use client::{agent, map_error, search_fallback, web_searches};
 pub use request::{ChatBody, ChatMessage};

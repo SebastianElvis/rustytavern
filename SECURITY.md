@@ -22,7 +22,7 @@ The maintainer tells you when a fix is available. The advisory credits you unles
 
 ## Security model
 
-- The daemon listens on `127.0.0.1`. Keep the home and `.rustytavern-server.json` private. Do not forward this port.
+- The daemon listens on `127.0.0.1`. Keep the home and `.rustytavern-server.json` private. Other local users and programs can access the web app without a token. Do not forward this port.
 - The `config.toml` file holds API keys in plain text. The application writes the file with owner-only permissions. Protect your home directory.
 - A third-party plugin or an MCP server runs code on your computer. Install only plugins and servers that you trust.
 - A character card, a worldbook, or a web page can contain prompt-injection text. Review each plugin grant before you approve it with the CLI.

@@ -1,13 +1,18 @@
 mod contribution;
+mod lore;
+mod macros;
+mod memory;
+pub use memory::{MemoryPosition, MemorySettings};
 pub mod phases;
 mod preset;
 pub use contribution::{Contribution, Retention, apply_contributions};
+pub use lore::{LoreEntry, matching_lore};
+pub use macros::{expand, greeting};
 pub use preset::import_sillytavern;
 
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use rustytavern_core::card::{Card, WorldBook};
 use rustytavern_core::{Error, Message, Persona, Result, Role, digest};
@@ -26,10 +31,12 @@ pub struct PromptOptions {
     /// A saved session without this field keeps its configuration hash.
     #[serde(skip_serializing_if = "is_zero")]
     pub history_limit: usize,
-    /// The number of new messages between two memory updates. No value selects 20. The value 0 turns the memory off.
+    /// The number of new messages between two memory updates. No value selects 20. The value 0 disables the message trigger in version 2.
     /// A saved session without this field keeps its configuration hash.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub memory_interval: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory: Option<MemorySettings>,
     pub main_instruction: String,
     /// The post-history instruction goes after the chat. Other apps call it the jailbreak.
     pub post_history_instruction: String,
@@ -88,6 +95,7 @@ impl Default for PromptOptions {
             example_budget: 8192,
             history_limit: 0,
             memory_interval: None,
+            memory: None,
             main_instruction: "You act as {{char}}. You keep the character's identity and voice."
                 .into(),
             post_history_instruction: String::new(),
@@ -102,7 +110,7 @@ impl Default for PromptOptions {
 }
 
 impl PromptOptions {
-    /// The method returns the memory interval. The value 0 turns the memory off.
+    /// The method returns the message interval for memory updates.
     pub fn memory_interval(&self) -> usize {
         self.memory_interval.unwrap_or(20)
     }
@@ -396,6 +404,14 @@ pub trait PromptProfile: Send + Sync {
         }
         self.draft(input)
     }
+    fn draft_for(
+        &self,
+        input: &PromptInput<'_>,
+        books: &[WorldBook],
+        _trigger: &str,
+    ) -> Result<PromptPlan> {
+        self.draft_with_worldbooks(input, books)
+    }
     fn select_context(&self, plan: &mut PromptPlan, options: &PromptOptions) -> Result<()> {
         plan.select_context(options)
     }
@@ -422,48 +438,23 @@ impl PromptProfile for CoreProfile {
         "core-v1"
     }
     fn draft(&self, input: &PromptInput<'_>) -> Result<PromptPlan> {
-        build_core(input, &[])
+        build_core(input, &[], "normal")
     }
     fn draft_with_worldbooks(
         &self,
         input: &PromptInput<'_>,
         books: &[WorldBook],
     ) -> Result<PromptPlan> {
-        build_core(input, books)
+        build_core(input, books, "normal")
     }
-}
-
-pub fn expand(template: &str, character: &str, user: &str, original: Option<&str>) -> String {
-    let mut output = String::new();
-    let mut rest = template;
-    while let Some(start) = rest.find("{{") {
-        if start > 0 && rest.as_bytes()[start - 1] == b'\\' {
-            output.push_str(&rest[..start - 1]);
-            if let Some(end) = rest[start..].find("}}") {
-                output.push_str(&rest[start..start + end + 2]);
-                rest = &rest[start + end + 2..];
-            } else {
-                output.push_str(&rest[start..]);
-                return output;
-            }
-            continue;
-        }
-        output.push_str(&rest[..start]);
-        let tail = &rest[start + 2..];
-        let Some(end) = tail.find("}}") else {
-            output.push_str(&rest[start..]);
-            return output;
-        };
-        match &tail[..end] {
-            "char" => output.push_str(character),
-            "user" => output.push_str(user),
-            "original" if original.is_some() => output.push_str(original.unwrap_or_default()),
-            _ => output.push_str(&rest[start..start + end + 4]),
-        }
-        rest = &tail[end + 2..];
+    fn draft_for(
+        &self,
+        input: &PromptInput<'_>,
+        books: &[WorldBook],
+        trigger: &str,
+    ) -> Result<PromptPlan> {
+        build_core(input, books, trigger)
     }
-    output.push_str(rest);
-    output
 }
 
 pub fn instruction(default: &str, override_text: &str, character: &str, user: &str) -> String {
@@ -475,124 +466,23 @@ pub fn instruction(default: &str, override_text: &str, character: &str, user: &s
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct LoreEntry {
-    pub id: String,
-    pub content: String,
-    pub position: String,
-    pub depth: Option<usize>,
-    pub role: Role,
-    pub order: i64,
-    pub source_index: usize,
-}
-
-pub fn matching_lore(
-    book: &Value,
-    messages: &[String],
-    character: &str,
-    user: &str,
-) -> Vec<LoreEntry> {
-    let depth = book["scan_depth"].as_u64().unwrap_or(10) as usize;
-    let scan = messages[messages.len().saturating_sub(depth)..].join("\n");
-    let mut found = Vec::new();
-    if let Some(entries) = book["entries"].as_array() {
-        for (index, entry) in entries.iter().enumerate() {
-            if entry["enabled"].as_bool() == Some(false) {
-                continue;
-            }
-            let constant = entry["constant"].as_bool().unwrap_or(false);
-            let case_sensitive = entry["case_sensitive"].as_bool().unwrap_or(false);
-            let ext = &entry["extensions"];
-            let number = |key: &str, default| {
-                entry
-                    .get(key)
-                    .unwrap_or(&ext[key])
-                    .as_u64()
-                    .unwrap_or(default) as usize
-            };
-            let delay = number("delay", 0);
-            let sticky = number("sticky", 0);
-            let cooldown = number("cooldown", 0);
-            let selective = entry["selective"].as_bool().unwrap_or(false);
-            let matches = |text: &str, field: &str| {
-                entry[field].as_array().is_some_and(|keys| {
-                    keys.iter().filter_map(Value::as_str).any(|key| {
-                        !key.is_empty()
-                            && if case_sensitive {
-                                text.contains(key)
-                            } else {
-                                text.to_lowercase().contains(&key.to_lowercase())
-                            }
-                    })
-                })
-            };
-            let active = if sticky == 0 && cooldown == 0 {
-                messages.len() >= delay
-                    && (constant
-                        || depth > 0
-                            && matches(&scan, "keys")
-                            && (!selective || matches(&scan, "secondary_keys")))
-            } else {
-                // Each branch supplies its own clock. A retry uses the same message sequence.
-                let (mut primary, mut secondary, mut until) = (0, 0, 0usize);
-                for (i, text) in messages.iter().enumerate() {
-                    if matches(text, "keys") {
-                        primary = i.saturating_add(depth);
-                    }
-                    if selective && matches(text, "secondary_keys") {
-                        secondary = i.saturating_add(depth);
-                    }
-                    if i + 1 >= delay
-                        && (until == 0 || i >= until.saturating_add(cooldown))
-                        && (constant || i < primary && (!selective || i < secondary))
-                    {
-                        until = i.saturating_add(sticky.max(1));
-                    }
-                }
-                until >= messages.len() && until > 0
-            };
-            if !active {
-                continue;
-            }
-            let id = match &entry["id"] {
-                Value::String(s) => s.clone(),
-                Value::Number(n) => n.to_string(),
-                _ => index.to_string(),
-            };
-            found.push(LoreEntry {
-                id,
-                content: expand(
-                    entry["content"].as_str().unwrap_or_default(),
-                    character,
-                    user,
-                    None,
-                ),
-                position: match ext["position"].as_u64() {
-                    Some(0) => "before_char",
-                    Some(1) => "after_char",
-                    _ => entry["position"].as_str().unwrap_or("before_char"),
-                }
-                .to_owned(),
-                depth: (ext["position"] == 4).then(|| number("depth", 4)),
-                role: match (ext["position"].as_u64(), ext["role"].as_u64()) {
-                    (Some(4), Some(1)) => Role::User,
-                    (Some(4), Some(2)) => Role::Assistant,
-                    _ => Role::System,
-                },
-                order: entry["insertion_order"].as_i64().unwrap_or(index as i64),
-                source_index: index,
-            });
-        }
-    }
-    found.sort_by_key(|entry| (entry.order, entry.source_index));
-    found
-}
-
 pub fn example_blocks(text: &str, character: &str, user: &str) -> Result<Vec<Vec<(Role, String)>>> {
+    examples(
+        text,
+        &macros::Context {
+            name: character,
+            user,
+            ..Default::default()
+        },
+    )
+}
+fn examples(text: &str, ctx: &macros::Context<'_>) -> Result<Vec<Vec<(Role, String)>>> {
+    let character = ctx.name;
+    let user = ctx.user;
     let mut blocks = Vec::new();
     let mut messages: Vec<(Role, String)> = Vec::new();
     for line in text.lines() {
-        if line.trim() == "<START>" {
+        if line.trim().eq_ignore_ascii_case("<START>") {
             if !messages.is_empty() {
                 blocks.push(std::mem::take(&mut messages));
             }
@@ -602,18 +492,23 @@ pub fn example_blocks(text: &str, character: &str, user: &str) -> Result<Vec<Vec
             ("{{char}}:", Role::Assistant),
             ("{{user}}:", Role::User),
             (&format!("{character}:"), Role::Assistant),
+            (
+                &format!("{}:", ctx.card.map_or(character, Card::name)),
+                Role::Assistant,
+            ),
             (&format!("{user}:"), Role::User),
         ]
         .into_iter()
         .find_map(|(prefix, role)| {
-            line.strip_prefix(prefix)
-                .map(|text| (role, text.trim_start().to_owned()))
+            line.get(..prefix.len())
+                .filter(|s| s.eq_ignore_ascii_case(prefix))
+                .map(|_| (role, line[prefix.len()..].trim_start().to_owned()))
         });
         if let Some((role, text)) = role_line {
-            messages.push((role, expand(&text, character, user, None)));
+            messages.push((role, ctx.render(&text, None)));
         } else if let Some((_, last)) = messages.last_mut() {
             last.push('\n');
-            last.push_str(&expand(line, character, user, None));
+            last.push_str(&ctx.render(line, None));
         } else if !line.trim().is_empty() {
             return Err(Error::new(
                 "invalid_examples",
@@ -631,7 +526,7 @@ pub fn compile(input: &PromptInput<'_>) -> Result<PromptPlan> {
     CoreProfile.compile(input)
 }
 
-fn build_core(input: &PromptInput<'_>, books: &[WorldBook]) -> Result<PromptPlan> {
+fn build_core(input: &PromptInput<'_>, books: &[WorldBook], trigger: &str) -> Result<PromptPlan> {
     let PromptInput {
         card,
         persona,
@@ -642,8 +537,89 @@ fn build_core(input: &PromptInput<'_>, books: &[WorldBook]) -> Result<PromptPlan
         counter,
     } = input;
     card.ensure_compatible(*accept_reduced)?;
-    let name = card.name();
+    let name = card.nickname();
     let user = &persona.name;
+    let mut ctx = macros::Context {
+        name,
+        user,
+        card: Some(card),
+        persona: &persona.description,
+        history,
+        message,
+        ..Default::default()
+    };
+    let mut scan_messages = history.iter().map(|m| m.text.clone()).collect::<Vec<_>>();
+    if matches!(trigger, "normal" | "regenerate" | "swipe") {
+        scan_messages.push((*message).to_owned());
+    }
+    let mut warnings = rustytavern_core::card::compatibility(&card.document)
+        .iter()
+        .map(|d| format!("{}:{}", d.code, d.field))
+        .collect::<Vec<_>>();
+    let mut entries = lore::scan(
+        &card.data()["character_book"],
+        &scan_messages,
+        &ctx,
+        trigger,
+        *counter,
+        &mut warnings,
+    );
+    for book in books {
+        book.validate()?;
+        let document = book.document();
+        let data = if document.get("spec").is_some() {
+            &document["data"]
+        } else {
+            document
+        };
+        if data == &card.data()["character_book"] {
+            continue;
+        }
+        let data = lore::portable(data);
+        let diagnostics = rustytavern_core::card::compatibility(
+            &serde_json::json!({"data":{"character_book":data,"extensions":data["extensions"]}}),
+        );
+        if !*accept_reduced
+            && diagnostics
+                .iter()
+                .any(|d| d.severity == rustytavern_core::card::Severity::Unsupported)
+        {
+            return Err(Error::new(
+                "unsupported_behavior",
+                "The worldbook requires unsupported behavior. The session requires explicit acceptance of the reduced profile.",
+            ));
+        }
+        warnings.extend(
+            diagnostics
+                .iter()
+                .map(|d| format!("{}:{}:{}", book.id(), d.code, d.field)),
+        );
+        for mut entry in lore::scan(
+            &data,
+            &scan_messages,
+            &ctx,
+            trigger,
+            *counter,
+            &mut warnings,
+        ) {
+            entry.id = format!("{}:{}", book.id(), entry.id);
+            entries.push(entry);
+        }
+    }
+    entries.retain(|entry| {
+        let Some(outlet) = &entry.outlet else {
+            return true;
+        };
+        if !outlet.is_empty() {
+            let text = ctx.outlets.entry(outlet.to_owned()).or_default();
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(&entry.content);
+        }
+        false
+    });
+    let mut lore = Vec::new();
     let make = |id: &str, role: Role, text: String, source: &str, mandatory: bool| {
         let units = counter
             .count(&text)
@@ -658,17 +634,12 @@ fn build_core(input: &PromptInput<'_>, books: &[WorldBook]) -> Result<PromptPlan
         }
     };
     let mut sections = Vec::new();
-    let main = instruction(
-        &options.main_instruction,
-        card.text("system_prompt"),
-        name,
-        user,
-    );
+    let main = ctx.instruction(&options.main_instruction, card.text("system_prompt"));
     if !main.is_empty() {
         sections.push(make("main", Role::System, main, "instruction", true));
     }
     for field in ["description", "personality", "scenario"] {
-        let text = expand(card.text(field), name, user, None);
+        let text = ctx.render(card.text(field), None);
         if !text.is_empty() {
             sections.push(make(field, Role::System, text, "character", true));
         }
@@ -684,12 +655,30 @@ fn build_core(input: &PromptInput<'_>, books: &[WorldBook]) -> Result<PromptPlan
         make(
             "note",
             options.note_role.clone(),
-            expand(&options.note, name, user, None),
+            ctx.render(&options.note, None),
             "manual_note",
             true,
         )
     });
     let mut deep = Vec::new();
+    let depth_prompt = &card.data()["extensions"]["depth_prompt"];
+    if let Some(text) = depth_prompt["prompt"].as_str().filter(|s| !s.is_empty()) {
+        let role = match depth_prompt["role"].as_str() {
+            Some("assistant") => Role::Assistant,
+            Some("user") => Role::User,
+            _ => Role::System,
+        };
+        deep.push((
+            depth_prompt["depth"].as_u64().unwrap_or(4) as usize,
+            make(
+                "character_note",
+                role,
+                ctx.render(text, None),
+                "character",
+                true,
+            ),
+        ));
+    }
     match (note, options.note_depth) {
         (Some(note), Some(depth)) => deep.push((depth, note)),
         (Some(note), None) => sections.push(note),
@@ -697,7 +686,7 @@ fn build_core(input: &PromptInput<'_>, books: &[WorldBook]) -> Result<PromptPlan
     }
     let mut blocks: [Vec<Section>; 4] = Default::default();
     for (i, block) in options.blocks.iter().enumerate().filter(|(_, b)| b.enabled) {
-        let text = expand(&block.text, name, user, None);
+        let text = ctx.render(&block.text, None);
         let section = make(
             &format!("block:{i}"),
             block.role.clone(),
@@ -719,11 +708,9 @@ fn build_core(input: &PromptInput<'_>, books: &[WorldBook]) -> Result<PromptPlan
         before_history,
         after_history,
     ] = blocks;
-    let post = instruction(
+    let post = ctx.instruction(
         &options.post_history_instruction,
         card.text("post_history_instructions"),
-        name,
-        user,
     );
     if !post.is_empty() {
         sections.push(make(
@@ -741,78 +728,22 @@ fn build_core(input: &PromptInput<'_>, books: &[WorldBook]) -> Result<PromptPlan
         "current_user",
         true,
     );
-    let mut scan_messages = history.iter().map(|m| m.text.clone()).collect::<Vec<_>>();
-    scan_messages.push((*message).to_owned());
-    let mut lore = Vec::new();
-    let mut entries = matching_lore(&card.data()["character_book"], &scan_messages, name, user);
-    let mut warnings: Vec<String> = card
-        .diagnostics
-        .iter()
-        .map(|d| format!("{}:{}", d.code, d.field))
-        .collect();
-    for book in books {
-        book.validate()?;
-        let document = book.document();
-        let data = if document.get("spec").is_some() {
-            &document["data"]
-        } else {
-            document
-        };
-        if data == &card.data()["character_book"] {
-            continue;
-        }
-        if !data["entries"].is_array() {
-            return Err(Error::new(
-                "unsupported_worldbook_profile",
-                "The core-v1 profile cannot execute native World Info rules.",
-            ));
-        }
-        let mut diagnostics = rustytavern_core::card::compatibility(
-            &serde_json::json!({"data":{"character_book":data,"extensions":data["extensions"]}}),
-        );
-        if !data["token_budget"].is_null() {
-            diagnostics.push(rustytavern_core::card::Diagnostic {
-                code: "unsupported_lore_rule".into(),
-                field: "data.character_book.token_budget".into(),
-                severity: rustytavern_core::card::Severity::Unsupported,
-            });
-        }
-        if !*accept_reduced
-            && diagnostics
-                .iter()
-                .any(|d| d.severity == rustytavern_core::card::Severity::Unsupported)
-        {
-            return Err(Error::new(
-                "unsupported_behavior",
-                "The worldbook requires unsupported behavior. The session requires explicit acceptance of the reduced profile.",
-            ));
-        }
-        warnings.extend(
-            diagnostics
-                .iter()
-                .map(|d| format!("{}:{}:{}", book.id(), d.code, d.field)),
-        );
-        entries.extend(
-            matching_lore(data, &scan_messages, name, user)
-                .into_iter()
-                .map(|mut entry| {
-                    entry.id = format!("{}:{}", book.id(), entry.id);
-                    entry
-                }),
-        );
-    }
     for entry in entries {
         let section = make(
             &format!("lore:{}", entry.id),
             entry.role.clone(),
             entry.content.clone(),
-            "lore",
+            if entry.ignore_budget {
+                "lore_exempt"
+            } else {
+                "lore"
+            },
             false,
         );
         lore.push((entry, section));
     }
-    let mut examples = Vec::new();
-    for (i, block) in example_blocks(card.text("mes_example"), name, user)?
+    let mut example_sections = Vec::new();
+    for (i, block) in examples(card.text("mes_example"), &ctx)?
         .into_iter()
         .enumerate()
     {
@@ -823,18 +754,41 @@ fn build_core(input: &PromptInput<'_>, books: &[WorldBook]) -> Result<PromptPlan
                 make(&format!("example:{i}:{j}"), role, text, "example", false)
             })
             .collect::<Vec<_>>();
-        examples.extend(block_sections);
+        example_sections.extend(block_sections);
     }
     let lore_ids = lore.iter().map(|(entry, _)| entry.id.clone()).collect();
     let mut before = Vec::new();
     let mut after = Vec::new();
+    let mut card_inserts = Vec::new();
+    let mut above_note = Vec::new();
+    let mut below_note = Vec::new();
+    let mut above_examples = Vec::new();
+    let mut below_examples = Vec::new();
     for (entry, section) in lore {
         if let Some(depth) = entry.depth {
             deep.push((depth, section));
-        } else if entry.position == "after_char" {
-            after.push(section);
         } else {
-            before.push(section);
+            match entry.position.as_str() {
+                "after_char" => after.push(section),
+                "after_desc" | "scenario" | "personality" => {
+                    card_inserts.push((entry.position, section))
+                }
+                "before_note" => above_note.push(section),
+                "after_note" => below_note.push(section),
+                "before_examples" => above_examples.push(section),
+                "after_examples" => below_examples.push(section),
+                _ => before.push(section),
+            }
+        }
+    }
+    for (position, section) in card_inserts.into_iter().rev() {
+        let field = if position == "after_desc" {
+            "description"
+        } else {
+            &position
+        };
+        if let Some(i) = sections.iter().position(|s| s.id == field) {
+            sections.insert(i + 1, section);
         }
     }
     let main_index = usize::from(sections.first().is_some_and(|s| s.id == "main"));
@@ -843,6 +797,19 @@ fn build_core(input: &PromptInput<'_>, books: &[WorldBook]) -> Result<PromptPlan
         .iter()
         .position(|s| s.id == "persona")
         .unwrap_or(sections.len());
+    if let Some(depth) = options.note_depth {
+        let index = deep
+            .iter()
+            .position(|(_, s)| s.id == "note")
+            .unwrap_or(deep.len());
+        deep.splice(index..index, above_note.into_iter().map(|s| (depth, s)));
+        deep.extend(below_note.into_iter().map(|s| (depth, s)));
+    } else {
+        let at = persona_index + 1;
+        let end = at + usize::from(sections.get(at).is_some_and(|s| s.id == "note"));
+        sections.splice(end..end, below_note);
+        sections.splice(at..at, above_note);
+    }
     sections.splice(persona_index + 1..persona_index + 1, after);
     sections.splice(main_index..main_index, before_character);
     let post = sections
@@ -850,7 +817,9 @@ fn build_core(input: &PromptInput<'_>, books: &[WorldBook]) -> Result<PromptPlan
         .position(|s| s.id == "post_history")
         .map(|i| sections.remove(i));
     sections.extend(after_character);
-    sections.extend(examples);
+    sections.extend(above_examples);
+    sections.extend(example_sections);
+    sections.extend(below_examples);
     sections.extend(before_history);
     let mut history_ids = Vec::new();
     let mut omissions = Vec::new();
@@ -893,7 +862,7 @@ fn build_core(input: &PromptInput<'_>, books: &[WorldBook]) -> Result<PromptPlan
         sections.push(post);
     }
     if !options.prefill.is_empty() {
-        let text = expand(&options.prefill, name, user, None);
+        let text = ctx.render(&options.prefill, None);
         sections.push(make("prefill", Role::Assistant, text, "instruction", true));
     }
     let input_units = sections.iter().map(|s| s.units).sum();

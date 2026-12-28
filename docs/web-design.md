@@ -22,10 +22,10 @@ A new chat needs no dashboard or permanent settings column.
 | Location | Behavior |
 | --- | --- |
 | Left column | **New chat** starts a conversation. **Characters** manages cards. **Models** manages providers and default chat, image and video models. **Library** holds personas and worldbooks. Search filters recent chats. Each chat menu offers rename, export and delete. |
-| Header | The title identifies the chat. The second line names the character and persona. The model opens its selector. **Chat settings** opens a page for the current chat. The menu offers prompt inspection, replay and export. |
+| Header | The title identifies the chat. The second line names the character and persona. The model opens its selector. **Chat settings** opens a page for the current chat. The menu groups **Memory** and **Inspect prompt** above **Rename**, **Export** and **Delete chat**. **Chat settings → Chat history** offers **Recover interrupted work**. |
 | Transcript | The transcript shows user messages on the right and character replies on the left. Both use Markdown. The latest reply shows its alternative number and **Regenerate**. The arrows select saved alternatives. The last arrow stops at the last reply. The arrows never start another request. |
 | Message menu | The user can copy, edit, hide, show, rewind, regenerate, or fork. An edit preserves the original. A fork opens a new chat. Rewind explains which messages leave the active branch. |
-| Composer | **Tools** opens the current tool list. The empty composer shows **Continue** after a greeting or reply. Text changes the button to **Send**. The button shows **Stop** during generation. The slash menu includes **Continue**, **Write as me**, memory and prompt inspection. The chat menu also exposes these actions. |
+| Composer | **Tools** opens the current tool list. The empty composer shows **Continue** after a greeting or reply. Text changes the button to **Send**. The button shows **Stop** during generation. The slash menu includes **Continue**, **Write as me**, memory and prompt inspection. The pencil button runs **Write as me**. |
 | Media | **Image** and **Video** open separate forms above the composer toolbar. The paperclip attaches an image. The app keeps the chat draft. **Generate prompt** fills the editable scene description. **Reference image** selects a portrait, an upload or a previous image. The video form uses **Motion and camera**. **Regenerate** adds another result to the same message. The message shows the job status, elapsed time and **Cancel**. A progress bar shows the percentage if the provider sends one. Otherwise, the bar shows activity. |
 | Activity | The summary counts steps. The expanded view counts updates. Each reasoning block or tool call forms one step. Only a pending decision expands automatically. A user who scrolls up keeps the same reading position. **Latest reply** returns to the end. |
 
@@ -83,7 +83,7 @@ The app shows validation errors beside the form.
 | Providers and models | Profiles, endpoint, key replacement, discovery, capabilities, routing, sampling, reasoning, cache, system message handling and token limits | Provider, model and limits for the next reply |
 | Media | Default image and video profiles, providers and model IDs | Image and video profiles for this chat |
 | Prompt | History, context, output, lore and example budgets, instructions, roles, note and depth, prefill, ordered blocks and SillyTavern preset import | Current values, preview of omissions and explicit adoption of defaults |
-| Memory | Update interval | Coverage, branch summary, shared facts, manual update and cancel |
+| Memory | Summary and retrieval defaults | Coverage, branch summary, chat facts, updates, settings, restore and indexing |
 | Identity and worldbooks | The library holds reusable records. | Character, persona, ordered worldbooks and compatibility warnings |
 | Agent and tools | Step and token limits, truncated reply retries, approvals, skill folders and MCP servers | Effective values, allowed plugin overrides and reset to inherited values |
 | Plugins | Installed plugins, services, bindings, grants and declared commands | Enabled plugins, overrides and the saved composition |
@@ -91,7 +91,7 @@ The app shows validation errors beside the form.
 
 **Save defaults** changes future chats. **Apply to this chat** changes one chat.
 The model preview shows the current and proposed models. The user can compare prompt options.
-The memory editor explains how chats share facts.
+The memory editor shows coverage and keeps facts in the selected chat. The user can copy previous shared facts.
 The export dialog explains that the session export omits memory and session settings.
 
 ## Layout and appearance

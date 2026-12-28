@@ -12,7 +12,11 @@ The crate defines shared values, errors, and the character card and worldbook fo
 ## Design
 
 The card importer keeps the original bytes and unknown JSON values. The decoder enforces envelope precedence and input bounds.
-Card diagnostics distinguish default lore settings from unsupported rules.
+The importer maps legacy character data to CCv2 fields. It retains the original bytes.
+Card diagnostics recognize regex keys, timing, recursion, probability and World Info positions.
+`Card::refresh_diagnostics` checks earlier diagnostics before it updates them in memory.
+The card reader checks nested macro arguments.
+The PNG reader supports legacy `__asset:` references.
 The CHARX adapter keeps embedded assets and unknown archive files.
 The JPEG importer reads a CHARX archive after the image or card JSON from an EXIF UserComment.
 The optional `sqlite` feature supplies the SQLite error conversion.

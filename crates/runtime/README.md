@@ -11,12 +11,15 @@ The crate runs durable character generations with the [Rig](https://crates.io/cr
 - The `source` module exports public artifact fetching and the Chub and RisuRealm adapters.
 - The `plugin` module exports `RuntimePlugin`, `PluginContext`, `PluginRegistry`, and prompt hooks. The `plugin::process` module hosts external card sources.
 - The `phases` module defines the prompt hook phases.
-- The `memory` module stores the chat summary and facts. A manual update requires a positive memory interval.
+- The [memory module](src/memory.rs) saves summaries and facts for each chat. It restores checkpoints on the visible branch.
+- [Compaction](src/memory/compaction.rs) uses Rig's `CompactionPolicy`, `SummaryState` and `TokenBudget`. Compaction replaces older messages only when the prompt exceeds its budget. Each update reads only the messages after the last valid checkpoint.
+- [Retrieval](src/memory/vectors.rs) compares local word vectors or cached embeddings. Inspection and replay make no embedding requests.
 
 The `created` field on `GenerationHandle` identifies the original writer for an idempotency key.
 
 ## Design
 
+The runtime supplies the generation type to the prompt profile. World Info entries can restrict activation to a generation type.
 The runtime freezes inputs and plugin composition. The runtime saves the request before dispatch.
 The `tavern` preset accepts [compatible host rebuilds](../../docs/user-guide.md#record-and-lock) between generations.
 Each generation records the active build. Replay requires the original composition.
