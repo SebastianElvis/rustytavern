@@ -54,6 +54,11 @@ The project uses [Semantic Versioning](https://semver.org/). Before version 1.0.
 - Local builds and release archives include the `rtcli` and `rtd` aliases.
 - The `rustytavern` alias supports existing scripts.
 
+### Fixed
+
+- The app accepts scene descriptions with Markdown code fences or bold image labels.
+- The app checks the final prompt length instead of rejecting replies over 1200 characters.
+
 ### Security
 
 - Upgrade `rusqlite` to 0.41 for the SQLite fix in RUSTSEC-2026-0459.

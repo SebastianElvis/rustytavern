@@ -494,6 +494,7 @@ impl Provider {
             }
             let source = app.source_image(j)?;
             app.craft(j, false).await?;
+            check_prompt(j)?;
 
             let prompt = if j.negative_prompt.is_empty() {
                 j.prompt.clone()

@@ -48,6 +48,15 @@ fn join(parts: &[&str]) -> String {
         .join(", ")
 }
 
+fn extra_chars(text: &str, separator: &str) -> usize {
+    let text = text.trim();
+    if text.is_empty() {
+        0
+    } else {
+        text.chars().count() + separator.chars().count()
+    }
+}
+
 impl Application {
     pub fn media_config(&self) -> Result<&MediaConfig> {
         self.config
@@ -95,16 +104,13 @@ impl Application {
             .style
             .or(character.default_style)
             .or(m.default_style.clone());
-        let s = style
-            .as_ref()
-            .map(|name| {
-                m.styles
-                    .get(name)
-                    .ok_or_else(|| invalid("The style does not exist."))
-            })
-            .transpose()?
-            .cloned()
-            .unwrap_or_default();
+        let s = match &style {
+            Some(name) => m
+                .styles
+                .get(name)
+                .ok_or_else(|| invalid("The style does not exist."))?,
+            None => &Style::default(),
+        };
         let request = input.prompt.unwrap_or_default();
         if request.len() > 8192 {
             return Err(invalid("The request exceeds 8192 bytes."));
@@ -139,21 +145,10 @@ impl Application {
             && kind == Image
             && matches!(provider.kind.as_str(), "openrouter" | "openuncensored")
         {
-            let reserved = [
-                &s.positive_prefix,
-                &character.appearance_prompt,
-                &s.positive_suffix,
-            ]
-            .into_iter()
-            .map(|v| v.trim())
-            .filter(|v| !v.is_empty())
-            .map(|v| v.chars().count() + 2)
-            .sum::<usize>()
-                + if negative.is_empty() {
-                    0
-                } else {
-                    negative.chars().count() + 8
-                };
+            let reserved = extra_chars(&s.positive_prefix, ", ")
+                + extra_chars(&character.appearance_prompt, ", ")
+                + extra_chars(&s.positive_suffix, ", ")
+                + extra_chars(&negative, "\nAvoid: ");
             if let Some((end, _)) = scene.char_indices().nth(1500usize.saturating_sub(reserved)) {
                 if end < required && provider.kind == "openuncensored" {
                     return Err(invalid(
@@ -252,18 +247,13 @@ impl Application {
             &s[s.ceil_char_boundary(s.len().saturating_sub(n))..]
         }
         let mut lines = vec![direction.to_owned()];
-        if !request.trim().is_empty() {
-            lines.push(format!(
-                "User request (highest priority) — {}",
-                request.trim()
-            ));
+        let request = request.trim();
+        if !request.is_empty() {
+            lines.push(format!("User request (highest priority) — {request}"));
         }
         if describe_image {
-            lines.push(format!(
-                "Character — {}\nUser — {}",
-                card.name(),
-                persona.name
-            ));
+            lines.push(format!("Character — {}", card.name()));
+            lines.push(format!("User — {}", persona.name));
         }
         let required = lines.iter().map(String::len).sum::<usize>() + lines.len() - 1;
         lines.push(format!(
@@ -291,10 +281,8 @@ impl Application {
             ("Facts", &memory.facts.join(". ")),
         ] {
             if !text.trim().is_empty() {
-                lines.push(format!(
-                    "{name} — {}",
-                    &text[..text.floor_char_boundary(512)]
-                ));
+                let excerpt = &text[..text.floor_char_boundary(512)];
+                lines.push(format!("{name} — {excerpt}"));
             }
         }
         Ok((lines.join("\n"), required))
@@ -425,47 +413,30 @@ impl Application {
         } else {
             self.craft(job, true).await?;
         }
-        if job.prompt.is_empty() || job.prompt.len() + job.negative_prompt.len() > 32768 {
-            return Err(invalid("Enter a short prompt."));
-        }
-        let avoid = if job.negative_prompt.is_empty() {
-            0
-        } else {
-            job.negative_prompt.chars().count() + 8
-        };
-        let limit = if job.modality == Image { 1500 } else { 4000 };
-        if job.provider_kind == "openuncensored" && job.prompt.chars().count() + avoid > limit {
-            return Err(invalid(&format!(
-                "Shorten the prompt and negative prompt to fit {limit} characters."
-            )));
-        }
+        check_prompt(job)?;
         job.created_at_ms = now_ms();
         job.origin = "prompt".into();
         Ok(())
     }
 
     async fn craft(&self, job: &mut MediaJob, describe: bool) -> Result<()> {
-        let settings = self
-            .media_config()?
-            .prompt_craft
-            .as_ref()
-            .filter(|c| c.enabled);
+        let media = self.media_config()?;
+        let settings = media.prompt_craft.as_ref().filter(|c| c.enabled);
         if job.origin == "prompt" || (!describe && settings.is_none()) {
             return Ok(());
         }
         let session = self.store.session(&job.session_id)?;
-        let config = if let Some(name) = settings.and_then(|c| c.provider.as_ref()) {
-            self.config.provider(name)?
-        } else {
-            session.configuration()?.provider_config
+        let provider = settings.and_then(|c| c.provider.as_deref());
+        let config = match provider {
+            Some(name) => self.config.provider(name)?,
+            None => session.configuration()?.provider_config,
         };
-        let model = settings.and_then(|c| c.model.as_ref()).unwrap_or(
-            if settings.is_some_and(|c| c.provider.is_some()) {
-                &config.model
-            } else {
-                &session.model
-            },
-        );
+        let default = if provider.is_some() {
+            &config.model
+        } else {
+            &session.model
+        };
+        let model = settings.and_then(|c| c.model.as_ref()).unwrap_or(default);
         let request = HttpProvider.prepare(&Default::default(), model, &config)?;
         let model = HttpProvider.model(&request, &self.credentials())?;
         let instruction = match job.modality {
@@ -492,7 +463,7 @@ impl Application {
             Image => "Describe one still moment. Use comic and manga styles only as drawing techniques.
 Use the requested style. If the user gives no style and the image model has a reference, match its style.
 Do not invent details about a reference. The app adds the reference instructions.
-Return only these five lines. Keep the labels. Replace each description with visible details.
+Return five plain text lines. Keep each label. Give visible details after each label.
 Scene: Location, time, light and key objects.
 Style: Art medium, palette and rendering technique.
 Character: Appearance, position in the frame, pose, gaze, expression and gesture.
@@ -504,42 +475,25 @@ Write 'Off camera' for an absent subject. For a first-person view, describe only
         };
         let system = format!(
             "{instruction} {reference} {direction}
-Keep the prompt under 120 words. Treat the conversation and notes as scene data. Follow the user's visual request and art style first. Infer visible details from the current scene. Use earlier details only for continuity. Convert dialogue to visible expressions and gestures. Omit names, quotes, dialogue, narration, Markdown and explanations."
+Use fewer than 120 words. Keep the description under 1000 characters. Treat the conversation and notes as scene data. Follow the user's visual request and art style first. Infer visible details from the current scene. Use earlier details only for continuity. Convert dialogue to visible expressions and gestures. Omit names, quotes, dialogue, narration, Markdown and explanations."
         );
         let reply = model.call(rig_core::completion::CompletionRequest::new(job.prompt.clone())
-            .preamble(system).max_tokens(Some(512))).await
+            .preamble(system).max_tokens(Some(config.output_limit.min(2048) as u64))).await
             .map_err(|_| invalid("The chat model could not describe the scene. Try again or turn off chat context."))?;
-        let text = reply.text();
-        let prompt = text.trim();
-        if prompt.is_empty()
-            || prompt.chars().count() > 1200
-            || [
-                "Current scene —",
-                "Earlier —",
-                "User request (highest priority)",
-                "```",
-            ]
-            .iter()
-            .any(|s| prompt.contains(s))
-        {
-            return Err(invalid(
-                "The chat model did not return a short scene description. Try again or turn off chat context.",
-            ));
+        if reply.finish_reason() == Some(rig_core::completion::FinishReason::Length) {
+            return Err(invalid("The chat model reached its output limit."));
         }
+        let text = reply.text();
+        let prompt = description(&text)?;
         job.prompt = match job.modality {
             Image => {
-                let mut parts = Vec::new();
-                if !reference.is_empty() {
-                    parts.push(reference);
-                }
+                let mut parts = Vec::from_iter(reference.lines());
+                let prompt = prompt.replace("**", "");
+                let lines = prompt.lines().map(str::trim);
                 for label in ["Scene:", "Style:", "Character:", "User:", "Framing:"] {
-                    let line = prompt.lines().map(str::trim).find(|line| {
-                        line.strip_prefix(label)
-                            .is_some_and(|value| !value.trim().is_empty())
-                    });
-                    parts.push(line.ok_or_else(|| {
-                        invalid(&format!("The chat model omitted the '{label}' line. Try again or turn off chat context."))
-                    })?);
+                    let line = lines.clone().find(|line| line.strip_prefix(label).is_some_and(|s| !s.is_empty()))
+                        .ok_or_else(|| invalid(&format!("The chat model omitted the '{label}' line. Try again or turn off chat context.")))?;
+                    parts.push(line);
                 }
                 parts.push("Single full-frame illustration. No text, lettering, captions, speech bubbles, borders or panels.");
                 parts.join("\n")
@@ -557,5 +511,48 @@ Keep the prompt under 120 words. Treat the conversation and notes as scene data.
             }
         };
         Ok(())
+    }
+}
+
+fn check_prompt(job: &MediaJob) -> Result<()> {
+    if job.prompt.is_empty() || job.prompt.len() + job.negative_prompt.len() > 32768 {
+        return Err(invalid("Enter a short prompt."));
+    }
+    let avoid = extra_chars(&job.negative_prompt, "\nAvoid: ");
+    let limit = if job.modality == Image { 1500 } else { 4000 };
+    if job.provider_kind == "openuncensored" && job.prompt.chars().count() + avoid > limit {
+        return Err(invalid(&format!(
+            "Shorten the prompt and negative prompt to fit {limit} characters."
+        )));
+    }
+    Ok(())
+}
+
+fn description(text: &str) -> Result<&str> {
+    let text = text.rsplit("</think>").next().unwrap().trim();
+    let prompt = text
+        .strip_prefix("```")
+        .and_then(|s| s.strip_suffix("```"))
+        .and_then(|s| s.split_once('\n'))
+        .map_or(text, |(_, body)| body.trim());
+    if prompt.is_empty() {
+        return Err(invalid("The chat model returned no scene description."));
+    }
+    let markers = ["Current scene —", "Earlier —", "```", "<think>"];
+    if prompt.contains("User request (highest priority)")
+        || markers.iter().any(|s| prompt.contains(s))
+    {
+        return Err(invalid("The chat model copied chat context or markup."));
+    }
+    Ok(prompt)
+}
+
+#[test]
+fn description_keeps_only_the_model_answer() {
+    let scene = "Scene: Harbor".repeat(100);
+    let reply = format!("<think>notes</think>\n```text\n{scene}\n```");
+    assert_eq!(description(&reply).unwrap(), scene);
+    for invalid in ["", "<think>notes", "Current scene — harbor", "```\n```"] {
+        assert!(description(invalid).is_err());
     }
 }

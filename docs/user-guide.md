@@ -47,7 +47,8 @@ The chat model turns dialogue into visible actions and expressions. The prompt a
 The browser selects the character portrait when the card and model support it. The app removes card metadata from the portrait.
 For a text-only [OpenUncensored model](https://openuncensored.com/docs), **Reference model** lists available editing models.
 The editing model applies to one image. The saved profile stays the same. The provider can charge for a reference.
-The app limits OpenUncensored prompts to 1500 characters for images and 4000 for videos. Each limit includes the negative prompt.
+The app checks the length of the final prompt. It ignores Markdown code fences around a description.
+OpenUncensored allows 1500 characters for images and 4000 for videos. Each limit includes the negative prompt.
 Select **No reference** if the model allows an optional reference.
 
 ```sh

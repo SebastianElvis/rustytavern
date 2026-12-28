@@ -121,7 +121,8 @@ Use `MediaInput::reference_model` for one OpenUncensored edit. The app removes c
 Use `Application::prepare_media` to compose a scene. Set `MediaInput::describe` to keep the scene for the chat model. The model describes a still image or a continuous shot.
 Then call `Application::describe_media` before you preview or save the job. Supply an edited prompt to skip the chat request.
 The chat model writes five lines for an image. Each line needs one label from `Scene:`, `Style:`, `Character:`, `User:` and `Framing:`.
-The app rejects a missing or empty line. The app adds reference instructions when the image model receives a reference image.
+The app removes model reasoning and outer Markdown code fences. It rejects a missing or empty line.
+The app checks the prompt length after it adds the reference instructions. The chat request allows up to 2048 output tokens.
 Keep these labels when you set `media.prompt_craft.image_template`.
 Save the job with `store.save_media(&job, None)`. The daemon or a library caller runs `Application::run_media`.
 `Application::regenerate_media` queues a new job for the same message. The new job starts with chat sharing off.
