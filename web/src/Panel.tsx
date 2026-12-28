@@ -939,9 +939,136 @@ export function Panel(p: Props) {
               )}
           </>
         )
+      case "Media": {
+        const media = h.config.media
+        if (!media) {
+          const router = names.find((n) => providers[n].kind === "openrouter")
+          return router ? (
+            <>
+              <p>
+                Images and videos are optional. Each request can incur a charge.
+                Automatic generation stays off.
+              </p>
+              {pick("only", "Output", ["", "image", "video"], form.only ?? "", (s) =>
+                s === "image" ? "Images only" : s === "video" ? "Videos only" : "Images and videos",
+              )}
+              {button(
+                "Set up OpenRouter",
+                () => change({
+                  op: "media",
+                  command: { op: "setup", provider: router, only: form.only || undefined },
+                }),
+                "primary",
+              )}
+            </>
+          ) : (
+            <p>Connect OpenRouter or add media profiles to config.toml.</p>
+          )
+        }
+        const outputs = ["image", "video"].filter((kind) =>
+          Object.values<Data>(media.profiles).some((p) => p.modality === kind),
+        )
+        if (!outputs.length) return <p>Add a media profile to config.toml to enable generation.</p>
+        const kind = form.kind ?? outputs[0]
+        const profiles = Object.keys(media.profiles).filter(
+          (n) => media.profiles[n].modality === kind,
+        )
+        const sources = new Map([
+          ["", "Character default"],
+          ["portrait", "Character portrait"],
+        ])
+        for (const m of p.page?.messages ?? []) {
+          for (const j of m.media ?? []) {
+            if (j.asset && j.modality === "image") {
+              const model = j.model?.split("/").pop() || "Upload"
+              sources.set(j.id, `Image ${sources.size - 1} · ${model}`)
+            }
+          }
+        }
+        const profile = form[kind] || undefined
+        const cmd = {
+          op: "generate" as const,
+          session,
+          kind,
+          profile,
+          message: at,
+          prompt: form.prompt || undefined,
+          negative: form.negative || undefined,
+          style: form.style || undefined,
+          source: form.source || undefined,
+          seed: form.seed ? Number(form.seed) : undefined,
+        }
+        return (
+          <>
+            {pick("kind", "Output", outputs, kind, (s) =>
+              s === "image" ? "Image" : "Video",
+            )}
+            {pick(kind, "Profile", ["", ...profiles], profile ?? "", (s) =>
+              s ? s + " · " + media.profiles[s].model : "Session default",
+            )}
+            {field("prompt", "What should the scene show?", "", "area")}
+            <small>
+              The request takes priority. The provider receives the current scene, recent messages
+              and memory.
+              {media.prompt_craft?.enabled && " The chat model rewrites the prompt after review."}
+            </small>
+            {pick(
+              "source",
+              "Reference image",
+              [...sources.keys()],
+              form.source ?? "",
+              (s) => sources.get(s) ?? s,
+            )}
+            {Object.keys(media.styles).length > 0 &&
+              pick(
+                "style",
+                "Style",
+                ["", ...Object.keys(media.styles)],
+                form.style ?? "",
+                (s) => s || "Default",
+              )}
+            {field("negative", "Avoid")}
+            {field("seed", "Seed", "", "number")}
+            {button("Review prompt", async () => {
+              const job = await command({ op: "media", command: { ...cmd, preview: true } })
+              setResult([
+                job.model,
+                job.source && "Reference · " + (sources.get(job.source) ?? job.source),
+                job.prompt,
+                job.negative_prompt && "Avoid " + job.negative_prompt,
+              ].filter(Boolean).join("\n\n"))
+            })}
+            {button(
+              "Generate " + kind,
+              async () => {
+                await command({ op: "media", command: cmd })
+                await done("The media job is in the queue.")
+              },
+              "primary",
+            )}
+            <label>
+              Attach an image
+              <input
+                type="file"
+                accept="image/png,image/webp,image/jpeg,image/gif"
+                onChange={(e) => setFile(e.target.files?.[0])}
+              />
+            </label>
+            {file &&
+              button("Attach image", async () => {
+                await command(
+                  { op: "media", command: { op: "import", session, message: at } },
+                  { upload: await upload(file) },
+                )
+                await done("The image is in the chat.")
+              })}
+          </>
+        )
+      }
       case "Message":
         return (
           <>
+            {nav("Illustrate this message", undefined, "Media", { message })}
             {field("text", "Message", message.text, "area")}
             {button(
               "Save as an alternative",

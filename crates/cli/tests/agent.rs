@@ -429,3 +429,193 @@ fn chat_management_commands_continue_impersonate_hide_fork_and_delete() {
     let sessions = cli(directory.path(), &["session", "list", "--json"]);
     assert_eq!(sessions.as_array().unwrap().len(), 1);
 }
+
+const MEDIA: &str = r#"
+[media]
+default_image_profile="sketch"
+tools=true
+[media.providers.local]
+kind="comfyui"
+endpoint="http://127.0.0.1:1"
+allow_loopback=true
+[media.profiles.sketch]
+provider="local"
+modality="image"
+workflow="test"
+[media.workflows.test]
+path="test.json"
+"#;
+
+fn workflow(home: &Path) {
+    std::fs::create_dir(home.join("workflows")).unwrap();
+    std::fs::write(
+        home.join("workflows/test.json"),
+        r#"{"1":{"inputs":{"text":"{{prompt}}"}}}"#,
+    )
+    .unwrap();
+}
+
+#[test]
+fn media_tools_need_approval_and_auto_illustration_uses_the_reply() {
+    let directory = tempfile::tempdir().unwrap();
+    let home = directory.path();
+    workflow(home);
+    let call = json!({"tool_calls":[{"index":0,"id":"paint","type":"function","function":{"name":"generate_image","arguments":"{\"prompt\":\"Show the pier.\"}"}}]});
+    let step = sse(call, Value::Null) + &sse(json!({}), json!("tool_calls"));
+    let answer = sse(json!({"content":"The tide rises."}), json!("stop"));
+    let (endpoint, server) = serve(vec![
+        step.clone(),
+        answer.clone(),
+        step,
+        answer.clone(),
+        answer,
+    ]);
+    let id = session(home, &endpoint, MEDIA);
+    let list = || cli(home, &["media", "list", &id]);
+    let events = chat(home, &id);
+    assert!(events.iter().any(|e| e["type"] == "tool_approval"));
+    assert_eq!(list(), json!([]));
+    run(
+        home,
+        &[
+            "--approve-tools",
+            "chat",
+            &id,
+            "--message",
+            "Draw the pier.",
+        ],
+    );
+    let jobs = list();
+    assert_eq!(jobs[0]["origin"], "tool", "{jobs}");
+    assert!(
+        jobs[0]["prompt"]
+            .as_str()
+            .unwrap()
+            .contains("Draw the pier.")
+    );
+    cli(
+        home,
+        &["session", "set", &id, "media.auto_illustrate", "true"],
+    );
+    chat(home, &id);
+    let jobs = list();
+    assert_eq!(jobs[1]["origin"], "automatic", "{jobs}");
+    assert!(
+        jobs[1]["prompt"]
+            .as_str()
+            .unwrap()
+            .contains("Current scene — Lumen — The tide rises.")
+    );
+    server.join().unwrap();
+    cli(home, &["stop"]);
+}
+
+#[test]
+fn the_selected_scene_uses_visible_history_and_current_memory() {
+    let directory = tempfile::tempdir().unwrap();
+    let home = directory.path();
+    workflow(home);
+    let (endpoint, server) = serve(
+        ["She takes the red lamp.", "She walks onto the pier."]
+            .map(|text| sse(json!({"content":text}), json!("stop")))
+            .into(),
+    );
+    let id = session(home, &endpoint, MEDIA);
+    run(home, &["chat", &id, "--message", "Find the lamp."]);
+    let first = cli(home, &["session", "show", &id]);
+    let node = first["session"]["head"].as_str().unwrap();
+    cli(
+        home,
+        &["memory", "edit", &id, "--summary", "The harbor is quiet."],
+    );
+    run(home, &["chat", &id, "--message", "Follow the pier."]);
+    server.join().unwrap();
+    let preview = |extra: &[&str]| {
+        cli(
+            home,
+            &[
+                &[
+                    "media",
+                    "generate",
+                    &id,
+                    "image",
+                    "--prompt",
+                    "At dusk.",
+                    "--preview",
+                ][..],
+                extra,
+            ]
+            .concat(),
+        )["prompt"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let prompt = preview(&[]);
+    assert!(
+        prompt.contains("At dusk.") && prompt.contains("The harbor is quiet."),
+        "{prompt}"
+    );
+    assert!(prompt.find("At dusk.").unwrap() < prompt.find("She walks").unwrap());
+    assert!(prompt.find("She walks").unwrap() < prompt.find("red lamp").unwrap());
+    let history = first["history"].as_array().unwrap();
+    let user = history[history.len() - 2]["id"].as_str().unwrap();
+    let scene = preview(&["--message", user]);
+    assert!(
+        scene
+            .lines()
+            .any(|line| line.starts_with("Current scene") && line.contains("Find the lamp."))
+    );
+    assert!(!scene.contains("red lamp") && !scene.contains("harbor is quiet"));
+    assert!(!preview(&["--message", node]).contains("pier"));
+    cli(home, &["session", "hide", &id, "--at", node]);
+    let prompt = preview(&[]);
+    assert!(!prompt.contains("red lamp") && !prompt.contains("harbor is quiet"));
+    assert_eq!(cli(home, &["media", "list", &id]), json!([]));
+    cli(home, &["stop"]);
+}
+
+#[test]
+fn the_chat_sends_only_shared_images_on_the_selected_branch() {
+    let home = tempfile::tempdir().unwrap();
+    let dir = home.path();
+    let reply = sse(json!({"content":"A boat."}), json!("stop"));
+    let (endpoint, server) = serve(vec![reply.clone(), reply]);
+    let id = session(dir, &endpoint, "");
+    cli(dir, &["session", "configure", &id, "--model", "gpt-4o"]);
+    let job = cli(
+        dir,
+        &[
+            "media",
+            "import",
+            &id,
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../tavern/tests/fixtures/synthetic/no-card.png"
+            ),
+        ],
+    );
+    chat(dir, &id);
+    cli(dir, &["media", "share", job["id"].as_str().unwrap()]);
+    chat(dir, &id);
+    let requests = server.join().unwrap();
+    assert!(!requests[0].to_string().contains("data:image/"));
+    assert!(requests[1].to_string().contains("data:image/png;base64,"));
+    let output = dir.join("export.json");
+    cli(
+        dir,
+        &[
+            "session",
+            "export",
+            &id,
+            "--output",
+            output.to_str().unwrap(),
+            "--include-traces",
+        ],
+    );
+    let bytes = std::fs::read(output).unwrap();
+    assert!(!String::from_utf8_lossy(&bytes).contains("data:image/"));
+    let export = rustytavern::session::SessionExport::decode(&bytes).unwrap();
+    assert_eq!(export.media.len(), 1);
+    cli(dir, &["stop"]);
+}

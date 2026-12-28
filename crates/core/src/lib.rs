@@ -1,5 +1,6 @@
 pub mod card;
 pub mod error;
+pub mod media;
 pub use error::{Error, Result};
 
 use serde::{Deserialize, Serialize};

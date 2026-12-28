@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:rustytavern:session-export:5",
+  "title": "RustyTavern session export version 5",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "includes_prompt_traces",
+    "session",
+    "characters",
+    "personas",
+    "messages",
+    "generations",
+    "plugin_state"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 5
+    },
+    "includes_prompt_traces": {
+      "$ref": "urn:rustytavern:session-export:4#/properties/includes_prompt_traces"
+    },
+    "session": {
+      "$ref": "urn:rustytavern:session-export:4#/properties/session"
+    },
+    "characters": {
+      "$ref": "urn:rustytavern:session-export:4#/properties/characters"
+    },
+    "personas": {
+      "$ref": "urn:rustytavern:session-export:4#/properties/personas"
+    },
+    "messages": {
+      "$ref": "urn:rustytavern:session-export:4#/properties/messages"
+    },
+    "generations": {
+      "$ref": "urn:rustytavern:session-export:4#/properties/generations"
+    },
+    "plugin_state": {
+      "$ref": "urn:rustytavern:session-export:4#/properties/plugin_state"
+    },
+    "worldbooks": {
+      "$ref": "urn:rustytavern:session-export:4#/properties/worldbooks"
+    },
+    "media": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "session_id",
+          "message_id",
+          "origin",
+          "status",
+          "modality",
+          "prompt",
+          "asset",
+          "send_to_model"
+        ],
+        "properties": {
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "completed",
+              "failed",
+              "cancelled"
+            ]
+          },
+          "modality": {
+            "enum": [
+              "image",
+              "video"
+            ]
+          },
+          "send_to_model": {
+            "type": "boolean"
+          },
+          "asset": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "mime",
+              "byte_len",
+              "sha256",
+              "width",
+              "height"
+            ],
+            "properties": {
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "includes_prompt_traces": {
+            "const": false
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "generations": {
+            "items": {
+              "properties": {
+                "request": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

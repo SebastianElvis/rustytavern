@@ -73,6 +73,13 @@ test("The CLI and the browser share a persistent chat", async ({ page }) => {
   const button = (name: string) => page.getByRole("button", { name, exact: true })
   const field = (name: string) => page.getByLabel(name, { exact: true })
   const capture = async (name: string) => {
+    if (name === "desktop" || name === "mobile") {
+      const user = await page.locator("article.user .prose").first().boundingBox()
+      const character = await page.locator("article.assistant .prose").last().boundingBox()
+      expect(user!.x).toBeLessThan(character!.x)
+      expect(user!.x + user!.width).toBeLessThan(character!.x + character!.width)
+      await expect(field("Message")).toBeVisible()
+    }
     if (process.env.CAPTURE) {
       mkdirSync("../.impeccable/review", { recursive: true })
       await page.mouse.move(0, 0)

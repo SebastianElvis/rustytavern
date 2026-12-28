@@ -49,6 +49,16 @@ The final budget pass removes history, examples, lore, and optional contribution
 Required context overflow stops dispatch.
 [Inspection and replay](developer.md#offline-inspection-and-replay) expose pure compilation.
 
+### Image and video jobs
+
+The [media module](../crates/tavern/src/media/mod.rs) prepares one prompt for each request.
+The request sets the goal. The last visible message sets the scene.
+The host uses the same branch history and memory rules as chat.
+SQLite links each job to a message. The daemon runs up to four jobs at once.
+After a restart, the daemon resumes polling with the saved provider job ID.
+The host stores each file under its SHA-256 digest in the home directory.
+The [user guide](user-guide.md#images-and-videos) explains sharing and backups.
+
 ### Plugins and extensions
 
 The [plugins module](../crates/tavern/README.md) holds the essential plugins. The standard agent activates them by default.

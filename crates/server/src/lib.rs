@@ -142,6 +142,8 @@ impl Server {
             .route("/api/v1/bootstrap", get(settings::bootstrap))
             .route("/api/v1/sessions/{id}", get(page))
             .route("/api/v1/portraits/{id}", get(portrait))
+            .route("/api/v1/media/{id}", get(media))
+            .route("/api/v1/media/{id}/events", get(runs::media_events))
             .route("/api/v1/generations/{id}", get(runs::status))
             .route("/api/v1/generations/{id}/events", get(runs::events))
             .route("/api/v1/generations/{id}/cancel", post(runs::cancel))
@@ -195,7 +197,7 @@ async fn guard(State(s): State<Shared>, mut req: Request, next: Next) -> Respons
     h.insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
     h.insert("x-content-type-options", "nosniff".parse().unwrap());
     h.insert("referrer-policy", "no-referrer".parse().unwrap());
-    h.insert("content-security-policy","default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'".parse().unwrap());
+    h.insert("content-security-policy","default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'".parse().unwrap());
     response
 }
 async fn index(State(s): State<Shared>) -> Response {
@@ -277,6 +279,16 @@ async fn control(
 struct Page {
     before: Option<String>,
     version: Option<i64>,
+}
+async fn media(State(s): State<Shared>, Path(id): Path<String>) -> Result<Response> {
+    tokio::task::spawn_blocking(move || {
+        let job = s.store.media_job(&id)?;
+        let bytes = s.app(&s.store)?.media_bytes(&job)?;
+        let asset = job.asset.ok_or_else(invalid)?;
+        Ok(([(header::CONTENT_TYPE, asset.mime)], bytes).into_response())
+    })
+    .await
+    .map_err(|_| invalid())?
 }
 async fn portrait(State(s): State<Shared>, Path(id): Path<String>) -> Result<Response> {
     tokio::task::spawn_blocking(move || {
@@ -424,6 +436,7 @@ pub async fn serve(home: PathBuf, port: u16, dist: PathBuf, open: bool) -> rusty
         });
     }
     let shutdown = state.shutdown.clone();
+    let worker = tokio::spawn(runs::media_worker(state.clone()));
     let app = state.clone().router();
     let task = tokio::spawn(async move {
         axum::serve(listener, app)
@@ -447,5 +460,6 @@ pub async fn serve(home: PathBuf, port: u16, dist: PathBuf, open: bool) -> rusty
     let _ = fs::remove_file(path);
     task.await.map_err(|_| invalid())??;
     state.runs.wait().await;
+    worker.await.map_err(|_| invalid())??;
     Ok(())
 }

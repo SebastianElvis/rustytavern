@@ -178,6 +178,7 @@ pub struct Runtime {
     composition: Option<Arc<crate::plugin::CompositionLease>>,
     hooks: Vec<HookBinding>,
     tools: agent::ToolSet,
+    attachments: Vec<rig_core::message::UserContent>,
     product_composition: Option<Value>,
     effective_lock: Value,
 }
@@ -195,6 +196,7 @@ impl Runtime {
             composition: None,
             hooks: Vec::new(),
             tools: Vec::new(),
+            attachments: Vec::new(),
             product_composition: None,
             effective_lock: Value::Null,
         }
@@ -213,6 +215,10 @@ impl Runtime {
     }
     pub fn with_driver(mut self, driver: Arc<dyn ConversationDriver>) -> Self {
         self.driver = driver;
+        self
+    }
+    pub fn with_attachments(mut self, attachments: Vec<rig_core::message::UserContent>) -> Self {
+        self.attachments = attachments;
         self
     }
     pub fn with_credentials(mut self, credentials: Arc<dyn CredentialResolver>) -> Self {
@@ -849,9 +855,10 @@ impl Runtime {
         self.profile.select_context(&mut plan, &session.options)?;
         loop {
             let prepared = self.provider.prepare(&plan, &session.model, config)?;
-            let prepared = self
+            let mut prepared = self
                 .provider
                 .prepare_agent(prepared, &self.tool_definitions())?;
+            prepared.attachments.clone_from(&self.attachments);
             let units = serde_json::to_vec(&prepared.body)?.len();
             if units <= 8 * 1024 * 1024
                 && units

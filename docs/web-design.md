@@ -23,9 +23,10 @@ A new chat needs no dashboard or permanent settings column.
 | --- | --- |
 | Left column | **New chat** starts a conversation. **Characters** previews cards and imports. **Library** holds personas and worldbooks. Search filters recent chats. Each chat menu offers rename, export and delete. |
 | Header | The title identifies the chat. The second line names the character and persona. The model opens its selector. **Chat settings** opens one panel. The menu offers prompt inspection, replay and export. |
-| Transcript | The transcript shows names and Markdown. The latest reply shows its alternative number and **Regenerate**. The arrows select saved alternatives. The last arrow stops at the last reply. Only **Regenerate** starts another request. |
+| Transcript | The transcript places user chat bubbles on the left and character chat bubbles on the right. The latest reply shows its alternative number and **Regenerate**. The arrows select saved alternatives. The last arrow stops at the last reply. Only **Regenerate** starts another request. |
 | Message menu | The user can copy, edit, hide, show, rewind, regenerate, or fork. An edit preserves the original. A fork opens a new chat. Rewind explains which messages leave the active branch. |
 | Composer | **Tools** opens the current tool list. **Send** changes to **Stop** during generation. The slash menu includes **Continue**, **Write as me**, memory and prompt inspection. The chat menu also exposes these actions. |
+| Media | **Media** opens image and video controls. The message shows the job status, elapsed time and **Cancel**. A progress bar shows the percentage if the provider sends one. Otherwise, the bar shows activity. |
 | Activity | A single expandable line shows tool activity. Only a pending decision expands automatically. A user who scrolls up keeps the same reading position. **Latest reply** returns to the end. |
 
 **Write as me** puts text in the composer for review. It never sends the text.

@@ -29,6 +29,7 @@ export type Chat = Summary & {
   revision: number
 }
 export type Message = {
+  media: Data[]
   id: string
   parent_id: string
   role: string
@@ -88,8 +89,8 @@ export async function connect() {
   }
   return call<Home>("bootstrap")
 }
-export async function events(id: string, onEvent: (v: Data) => void, signal: AbortSignal) {
-  const r = await request("generations/" + id + "/events", undefined, signal)
+export async function events(path: string, onEvent: (v: Data) => void, signal: AbortSignal) {
+  const r = await request(path + "/events", undefined, signal)
   const reader = r.body!.pipeThrough(new TextDecoderStream()).getReader()
   let buf = ""
   try {

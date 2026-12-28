@@ -20,6 +20,8 @@ import {
   ArrowDown,
   PanelLeft,
   AlignLeft,
+  Images,
+  Video,
   Check,
   TriangleAlert,
 } from "lucide-react"
@@ -137,6 +139,131 @@ function approvalQuestion(name: string, call: string) {
   const [server, operation] = tool.split("__", 2)
   return "Can " + name + " run " + (operation ? operation + " on " + server : tool) + "?"
 }
+function MediaResult({ job, setJob }: { job: Data; setJob: (job: Data) => void }) {
+  const [url, setUrl] = useState("")
+  const [error, setError] = useState("")
+  const active = job.status === "queued" || job.status === "running"
+  const path = "media/" + job.id
+  useEffect(() => {
+    const controller = new AbortController()
+    const signal = controller.signal
+    let objectUrl = ""
+    async function load() {
+      if (active) {
+        await events(
+          path,
+          (update) => {
+            if (!signal.aborted) setJob(update)
+          },
+          signal,
+        )
+      } else if (job.asset) {
+        const file = await (await request(path, undefined, signal)).blob()
+        if (!signal.aborted) {
+          objectUrl = URL.createObjectURL(file)
+          setUrl(objectUrl)
+        }
+      }
+    }
+    load().catch((e) => {
+      if (!signal.aborted) setError(e.message)
+    })
+    return () => {
+      controller.abort()
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+    }
+  }, [active, path])
+  if (active || (job.asset && !url && !error)) {
+    const kind = job.modality
+    const label = !active ? "Loading" : job.status === "queued" ? "Queued" : "Generating"
+    const seconds = Math.max(0, Math.floor((Date.now() - job.created_at_ms) / 1000))
+    const percent =
+      job.progress == null ? undefined : Math.min(100, Math.max(0, Math.floor(job.progress)))
+    return (
+      <figure className="media working">
+        <div className="media-state">
+          {kind === "video" ? <Video aria-hidden /> : <Images aria-hidden />}
+          <div>
+            <strong role="status">
+              {label} {kind}
+            </strong>
+            <small>
+              {job.model?.split("/").pop() || "Upload"} · {Math.floor(seconds / 60)}:
+              {String(seconds % 60).padStart(2, "0")}
+            </small>
+          </div>
+          {active && (
+            <button
+              className="stop"
+              title="The provider can still charge for this job."
+              onClick={() =>
+                call("commands", {
+                  command: { op: "media", command: { op: "cancel", id: job.id } },
+                })
+                  .then(setJob)
+                  .catch((e) => setError(e.message))
+              }
+            >
+              Cancel
+            </button>
+          )}
+        </div>
+        <div className="media-meter">
+          <div role="progressbar" aria-label={label + " " + kind} aria-valuenow={percent}>
+            <span style={{ width: percent == null ? undefined : percent + "%" }} />
+          </div>
+          {percent != null && <b>{percent}%</b>}
+        </div>
+        {error && <p role="alert">{error}</p>}
+      </figure>
+    )
+  }
+  return (
+    <figure className="media">
+      {url &&
+        (job.modality === "image" ? (
+          <img src={url} alt={job.prompt || "Uploaded image"} />
+        ) : (
+          <video src={url} controls playsInline preload="metadata" />
+        ))}
+      <figcaption>
+        <details>
+          <summary>
+            {job.model || "Upload"} · {job.status}
+          </summary>
+          <p>{job.prompt}</p>
+          {job.negative_prompt && <p>Avoid {job.negative_prompt}</p>}
+          <small>
+            {job.id} {job.seed != null && " · Seed " + job.seed}
+          </small>
+          {job.asset && (
+            <button
+              onClick={() =>
+                call("commands", {
+                  command: {
+                    op: "media",
+                    command: { op: "share", id: job.id, off: job.send_to_model },
+                  },
+                })
+                  .then(setJob)
+                  .catch((e) => setError(e.message))
+              }
+            >
+              {job.send_to_model ? "Stop sharing with chat model" : "Share with chat model"}
+            </button>
+          )}
+        </details>
+        {url && (
+          <a href={url} download={job.id + "." + job.asset.mime.split("/")[1]}>
+            Save
+          </a>
+        )}
+      </figcaption>
+      {(error || job.error) && <p role="alert">{error || job.error.message}</p>}
+    </figure>
+  )
+}
+
 function App() {
   const [home, setHome] = useState<Home>(),
     [page, setPage] = useState<Page>(),
@@ -173,6 +300,7 @@ function App() {
     id = chat?.id ?? "",
     messages = page?.messages ?? [],
     last = messages.at(-1)
+  const writingAsUser = page?.last?.mode === "impersonate"
   const character = (cid: string) => home?.cards.find((c) => c.id === cid)?.name || "Character"
   const name = character(chat?.character_id ?? ""),
     persona = home?.personas.find((p) => p.id === chat?.persona_id)?.name ?? "You"
@@ -292,7 +420,7 @@ function App() {
         if (signal.aborted) return
         setPending(initial.pending ?? [])
         await events(
-          run,
+          path,
           (v) => {
             if (v.type === "gap" || v.missed_events) gap = true
             if (v.type === "text_delta" && !gap) setReply((t) => t + v.text)
@@ -454,6 +582,19 @@ function App() {
       setPending(s.pending ?? [])
     }
   }
+  function updateMedia(job: Data) {
+    setPage(
+      (p) =>
+        p && {
+          ...p,
+          messages: p.messages.map((m) =>
+            m.id === job.message_id
+              ? { ...m, media: m.media.map((old) => (old.id === job.id ? job : old)) }
+              : m,
+          ),
+        },
+    )
+  }
   function message(m: Message) {
     const self = m.role === "user",
       speaker = self ? persona : m.role === "system" ? "System" : name
@@ -461,7 +602,7 @@ function App() {
       latest = m === last,
       hidden = chat?.hidden.includes(m.id)
     return (
-      <article key={m.id} className={self ? "user" : ""}>
+      <article key={m.id} className={m.role}>
         <Portrait
           name={speaker}
           user={self}
@@ -496,6 +637,9 @@ function App() {
               {m.text}
             </Markdown>
           </div>
+          {m.media?.map((job) => (
+            <MediaResult key={job.id} job={job} setJob={updateMedia} />
+          ))}
           {!run && latest && (
             <div className="reply-buttons">
               {m.alternatives.length > 1 && (
@@ -761,10 +905,17 @@ function App() {
                   </details>
                 )}
                 {run && (!pending.length || reply) && (
-                  <article>
-                    <Portrait name={name} card={home.cards.find((v) => v.id === chat.character_id)} />
+                  <article className={writingAsUser ? "user" : "assistant"}>
+                    <Portrait
+                      name={writingAsUser ? persona : name}
+                      user={writingAsUser}
+                      card={home.cards.find((v) => v.id === chat.character_id)}
+                    />
                     <div className="content">
-                      <b>{name}</b>
+                      <div className="byline">
+                        <b>{writingAsUser ? persona : name}</b>
+                        {writingAsUser && <small>You</small>}
+                      </div>
                       <div className="prose live">{reply || (!pending.length ? "Thinking…" : "")}</div>
                     </div>
                   </article>
@@ -873,6 +1024,9 @@ function App() {
                   >
                     <AlignLeft />
                     Tools
+                  </button>
+                  <button type="button" onClick={() => open("Media")} disabled={!last || !!run}>
+                    <Images /> Media
                   </button>
                   {run ? (
                     <button

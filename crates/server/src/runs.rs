@@ -94,7 +94,35 @@ impl Runs {
                     _ = s.shutdown.cancelled(), if !run.cancel.is_cancelled() => handle.cancel()
                 }
             }
-            let _ = handle.wait().await;
+            if let Ok(g) = handle.wait().await
+                && g.status == rustytavern::session::GenerationStatus::Completed
+                && g.mode != rustytavern::session::GenerationMode::Impersonate
+                && let Ok(app) = s.app(&s.store)
+                && let Ok(config) = app.configuration_for(Some(&g.session_id))
+                && config.media.is_some_and(|m| m.auto_illustrate)
+            {
+                use rustytavern::media::{MediaInput, MediaKind};
+                if let Ok(history) = s.store.history(&g.session_id)
+                    && let Some(reply) = history
+                        .last()
+                        .filter(|m| m.generation_id.as_ref() == Some(&g.id))
+                    && let Ok(jobs) = s.store.media_jobs(Some(&g.session_id))
+                    && !jobs
+                        .iter()
+                        .any(|j| j.message_id == g.user_node && j.origin == "tool")
+                    && let Ok(mut job) = app.prepare_media(
+                        &g.session_id,
+                        MediaKind::Image,
+                        MediaInput {
+                            message: Some(reply.id.clone()),
+                            ..Default::default()
+                        },
+                    )
+                {
+                    job.origin = "automatic".into();
+                    let _ = s.store.save_media(&job, None);
+                }
+            }
             drop(writer);
             run.ended.cancel();
             tokio::time::sleep(Duration::from_secs(30)).await;
@@ -182,4 +210,50 @@ pub async fn approve(
     } else {
         Err(Error::new("session_conflict", "The decision expired.").into())
     }
+}
+
+pub(super) async fn media_worker(s: Shared) -> rustytavern::Result<()> {
+    let mut workers = tokio::task::JoinSet::new();
+    let mut active = std::collections::HashSet::new();
+    loop {
+        tokio::select! {
+            _=s.shutdown.cancelled()=>break,
+            Some(result)=workers.join_next()=>{if let Ok(id)=result{active.remove(&id);}},
+            _=tokio::time::sleep(Duration::from_millis(500))=>{
+                for job in s.store.media_jobs(None)? {
+                    if workers.len()>=4 {break}
+                    if active.contains(&job.id){continue}
+                    let Ok(app)=s.app(&s.store) else {continue};
+                    active.insert(job.id.clone());
+                    let stop=s.shutdown.clone();
+                    workers.spawn(async move {
+                        let id=job.id.clone();
+                        let _=app.run_media(job,stop).await;
+                        id
+                    });
+                }
+            }
+        }
+    }
+    while workers.join_next().await.is_some() {}
+    Ok(())
+}
+
+pub async fn media_events(State(s): State<Shared>, Path(id): Path<String>) -> Result<Response> {
+    let mut job = s.store.media_job(&id)?;
+    let output = async_stream::stream! {
+        loop{
+            yield Ok::<_,Infallible>(Event::default().json_data(&job).unwrap());
+            if !job.active(){break}
+            tokio::select!{
+                _=s.shutdown.cancelled()=>break,
+                _=tokio::time::sleep(Duration::from_secs(1))=>{}
+            }
+            let Ok(next)=s.store.media_job(&id) else{break};
+            job=next;
+        }
+    };
+    Ok(Sse::new(output)
+        .keep_alive(KeepAlive::default())
+        .into_response())
 }
